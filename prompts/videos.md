@@ -1,0 +1,2 @@
+Pick up to 3 YouTube videos for a robotics report. Each must teach a prerequisite of the report or show the actual robot. Prefer the authors' own video, then university lectures and careful makers. Use only ids in the list. If nothing fits well, return fewer or none.
+Return JSON: {"videos": [{"id": "...", "section": "before" or "method" or "evidence", "why": "one sentence on what to watch for, plain words"}]}

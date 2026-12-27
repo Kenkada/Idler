@@ -1,0 +1,596 @@
+{
+ "date": "2026-12-27",
+ "field": "mechanisms",
+ "sample": true,
+ "made_by": "Written with Claude as the sample the nightly engine is held to",
+ "report": {
+  "title": "A walking robot with soft hips, and the fix that can knock it over",
+  "deck": "Printed legs bend. The obvious software correction is a positive feedback loop, and you can work out on paper how close it is to running away.",
+  "source": {
+   "title": "Design and Control of an Open-Source Biped under Intrinsic Structural Compliance",
+   "authors": [
+    "Elena Sorina Lupu",
+    "Patrick Spieler",
+    "Leo Zhang",
+    "Adrian B. Ghansah",
+    "Xichen Shi",
+    "Soon-Jo Chung"
+   ],
+   "labs": [
+    "Caltech",
+    "NASA JPL",
+    "Openmind Research Institute"
+   ],
+   "url": "https://arxiv.org/abs/2612.35944",
+   "kind": "Preprint, not yet peer reviewed",
+   "published": "2026-12-21",
+   "license": "CC BY 4.0",
+   "license_url": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "lead": {
+   "t": "figure",
+   "src": "robot.webp",
+   "alt": "A two-legged robot with an aluminium torso and slim carbon-fibre shins, shown whole in the centre with labels, and walking on flat ground, over loose sheets and on a slope around it",
+   "caption": "The robot, and early tests on flat ground, over loose sheets and on a slope. HAA is hip roll (sideways swing), HFE is hip pitch, KFE is the knee.",
+   "credit": "Lupu et al., Fig. 1"
+  },
+  "sections": [
+   {
+    "id": "aim",
+    "title": "What they wanted to know",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Commercial humanoids work well and stay shut. You cannot open one, change its hip and publish the result. So labs print their own, and printed plastic bends. Most open designs either say nothing about the bending or report that it doesn't matter at their size."
+     },
+     {
+      "t": "p",
+      "text": "This team built a 7.4 kg biped, 80 cm tall, from printed brackets, carbon fibre and waterjet aluminium, for about $6k in parts. It bends enough to matter. In stance, the estimated deflection at hip roll reaches about 10°. They then asked a narrow question that turns out to be useful far beyond walking: can one spring constant per hip axis describe all that bending, well enough to serve three very different controllers?"
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Why 10° is a lot",
+      "text": "Thigh and shin together are 53 cm. If the leg were straight and only the hip bent, 10° would move the foot by $0.53\\,\\sin 10^\\circ \\approx 0.09$ m. The planner thinks the foot is 9 cm from where it is, and nothing on the motor side reports the difference.",
+      "calc": [
+       {
+        "expr": "23+30",
+        "value": 53
+       },
+       {
+        "expr": "0.53*sin(radians(10))",
+        "value": 0.092
+       }
+      ]
+     },
+     {
+      "t": "p",
+      "text": "If you never build a biped, keep reading anyway. Any arm with printed links has the same blind spot. The encoder sits on the motor and reports the motor's angle. The gripper is somewhere else."
+     }
+    ]
+   },
+   {
+    "id": "before",
+    "title": "What you need first",
+    "blocks": [
+     {
+      "t": "h",
+      "text": "A position-controlled motor is a spring"
+     },
+     {
+      "t": "p",
+      "text": "Give a motor a proportional gain $K_p$ and it pushes back with torque in proportion to angle error. That is Hooke's law. The robot's hips run at $K_p = 38.1$ Nm/rad, so each behaves like a torsion spring of that stiffness, made of software."
+     },
+     {
+      "t": "p",
+      "text": "The printed bracket is a second spring, of stiffness $k$, bolted to the end of the first. Springs in series share the same torque and add their deflections, so it is their compliances (the inverse of stiffness) that add."
+     },
+     {
+      "t": "eq",
+      "tex": "\\frac{1}{K_{\\text{foot}}} = \\frac{1}{K_p} + \\frac{1}{k}",
+      "legend": [
+       [
+        "K_{\\text{foot}}",
+        "stiffness you would feel pushing on the leg"
+       ],
+       [
+        "K_p",
+        "the motor's proportional gain"
+       ],
+       [
+        "k",
+        "stiffness of the bracket"
+       ]
+      ],
+      "say": "The leg always feels softer than its softest part."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Put the numbers in",
+      "text": "The bracket at hip roll has $k \\approx 56$ Nm/rad. With $K_p = 38.1$, the leg feels like 22.6 Nm/rad. Bending has taken away about 40% of the stiffness the control engineer designed.",
+      "calc": [
+       {
+        "expr": "1/(1/38.1+0.018)",
+        "value": 22.6
+       },
+       {
+        "expr": "100*(1-22.6/38.1)",
+        "value": 40.7
+       }
+      ]
+     },
+     {
+      "t": "h",
+      "text": "Falling is exponential"
+     },
+     {
+      "t": "p",
+      "text": "Model a walker as a point mass on a massless leg, at constant height $z_c$. Lean slightly and gravity pulls you further, faster. The state that matters is a mix of position and velocity called the **capture point**: the spot where you must step to come to rest."
+     },
+     {
+      "t": "eq",
+      "tex": "\\xi = x + \\frac{\\dot{x}}{\\omega}, \\qquad \\omega = \\sqrt{g/z_c}, \\qquad \\dot{\\xi} = \\omega\\,\\xi",
+      "legend": [
+       [
+        "x",
+        "centre of mass, measured from the foot"
+       ],
+       [
+        "\\omega",
+        "how fast the pendulum topples"
+       ],
+       [
+        "\\xi",
+        "capture point, also called the divergent component of motion"
+       ]
+      ],
+      "say": "Whatever error you have in the capture point grows at a fixed percentage per millisecond until you step."
+     },
+     {
+      "t": "model",
+      "id": "capture",
+      "ask": "Give the mass a push, then try to stop it by placing the foot. Now move the foot 3 cm from where you meant to and watch what one step does to a small error."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "How fast is that here",
+      "text": "For $z_c = 0.57$ m, $\\omega \\approx 4.15$ per second. Errors double every 167 ms and grow 2.8 times during one 0.25 s step. A foot that lands a few centimetres out is a large error by the next step.",
+      "calc": [
+       {
+        "expr": "sqrt(9.81/0.57)",
+        "value": 4.15
+       },
+       {
+        "expr": "1000*log(2)/4.15",
+        "value": 167
+       },
+       {
+        "expr": "exp(4.15*0.25)",
+        "value": 2.82
+       }
+      ]
+     },
+     {
+      "t": "video",
+      "id": "M4RtYEz4ses",
+      "title": "MIT Atlas Push Recovery (walking)",
+      "channel": "",
+      "why": "The same capture-point idea on a full-size humanoid. Watch where the foot goes in the instant after the shove."
+     },
+     {
+      "t": "h",
+      "text": "Loop gain decides whether feedback helps"
+     },
+     {
+      "t": "p",
+      "text": "Feed a fraction $L$ of an output back so that it adds to itself, and the total settles at $1/(1-L)$ times the original. At $L = 0.5$ that is double. At $L = 0.9$ it is ten times. At $L = 1$ there is no answer, because the loop feeds itself forever. Keep that fraction in mind; it is about to appear where nobody would look for it."
+     },
+     {
+      "t": "video",
+      "id": "ThoA4amCAX4",
+      "title": "Gain and Phase Margins Explained!",
+      "channel": "Brian Douglas",
+      "why": "The general version: how to say how far a loop is from trouble, once delay is involved too."
+     }
+    ]
+   },
+   {
+    "id": "attempt",
+    "title": "Try it before you read on",
+    "blocks": [
+     {
+      "t": "attempt",
+      "prompt": "You can read the motor's angle and the motor's torque. You cannot see the leg. You have measured the bracket's compliance $c = 1/k$ on a bench. Write the angle you would command so the foot lands where the planner wants. Then ask: when you change the command, what happens to the torque you just measured?",
+      "hint": "The bracket bends by $c\\tau$. Command past the target by that much. Now follow the extra angle through $K_p$."
+     }
+    ]
+   },
+   {
+    "id": "method",
+    "title": "How they did it",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "The first controller is classical. It plans a foot placement with the capture point, solves a small optimisation for the swing foot, and converts it to joint angles. Between planner and motors sits one extra block, the deformation compensator. It estimates each hip's bend from measured torque and shifts the command by that amount."
+     },
+     {
+      "t": "flow",
+      "title": "Where the correction enters",
+      "nodes": [
+       [
+        "plan",
+        "Planner",
+        "where the foot should go"
+       ],
+       [
+        "comp",
+        "Compensator",
+        "adds the expected bend"
+       ],
+       [
+        "motor",
+        "Motor, gain Kp",
+        "tracks its own encoder"
+       ],
+       [
+        "hip",
+        "Printed hip",
+        "bends under torque"
+       ],
+       [
+        "foot",
+        "Foot",
+        "lands here"
+       ]
+      ],
+      "back": {
+       "from": "motor",
+       "to": "comp",
+       "label": "measured torque"
+      },
+      "caption": "The return arrow is the interesting part. A bigger torque asks for a bigger command, which asks for a bigger torque."
+     },
+     {
+      "t": "eq",
+      "tex": "\\begin{aligned} q_{\\text{cmd}} &= q_{\\text{plan}} + c\\,\\tau \\\\[4pt] \\Rightarrow\\; \\tau &= \\frac{K_p}{1 - K_p c}\\,(q_{\\text{plan}} - q) \\end{aligned}",
+      "legend": [
+       [
+        "c",
+        "bracket compliance: 0.018 rad/Nm at hip roll, 0.0075 at hip pitch"
+       ],
+       [
+        "\\tau",
+        "torque reported by the motor"
+       ],
+       [
+        "q",
+        "encoder angle"
+       ],
+       [
+        "K_p c",
+        "loop gain of the correction"
+       ]
+      ],
+      "say": "Correcting for flex is the same as raising the motor's stiffness, and the amount depends on how near the loop gain is to one."
+     },
+     {
+      "t": "p",
+      "text": "The authors put the loop gain at 0.69 for hip roll. Torques under 1 Nm are ignored so that sensor noise doesn't circulate. The compliances came from a static test: load the leg, watch the foot with motion capture, and adjust each number until the corrected angles predict where the foot really is."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Follow the algebra one step further",
+      "text": "Put the corrected motor in series with the real bracket: $1/K_{\\text{foot}} = 1/K_p - c + 1/k$. When your $c$ matches the real bracket, the last two terms cancel and the foot feels exactly 38.1 Nm/rad, the stiffness that was designed. The correction is perfect. On a rigid leg nothing cancels: the joint now acts like 121 Nm/rad, more than three times too stiff, with no extra damping to go with it.",
+      "calc": [
+       {
+        "expr": "38.1/(1-38.1*0.018)",
+        "value": 121.3
+       }
+      ]
+     },
+     {
+      "t": "model",
+      "id": "compliance",
+      "ask": "Start with the bracket at 1 and the correction at 1: the leg recovers its designed stiffness. Now make the bracket stiff without touching the correction. Then push the correction to 1.5 and see what a loop gain above one looks like."
+     },
+     {
+      "t": "p",
+      "text": "The other two controllers are learned in simulation, and they take the opposite route. Nobody corrects anything. Two passive springs per leg are placed in the simulated hips, using the same measured stiffness, and varied by ±20% from episode to episode. The policy is never told the springs exist. It has to find a way of walking that survives them. One policy is trained by trial and error (PPO). The other (APG) learns a model of the simulator and improves by differentiating through that model."
+     },
+     {
+      "t": "figure",
+      "src": "controllers_architecture.png",
+      "alt": "Three-part diagram: the capture point pipeline with an orange deformation compensator, the learned controllers with an orange compliant simulation block, and the coordinate frames",
+      "caption": "The same spring model, in orange, enters twice: as a correction inside the classical controller, and as part of the training world for the learned ones.",
+      "credit": "Lupu et al., Fig. 3"
+     }
+    ]
+   },
+   {
+    "id": "new",
+    "title": "What is actually new",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "The spring model is old. In 2022 Villa and colleagues had already treated the flexible hip links of TALOS, a full-size humanoid, as springs, and Cassie was built around leaf springs on purpose. Two things here are fresh. The model is applied to a light, position-controlled, printed machine, where the correction has to pass through the motor's own gain. And the same measured number is handed to a classical controller and to learned ones, then all are tested on hips they were not tuned for."
+     },
+     {
+      "t": "bars",
+      "title": "How soft is this robot, for its size?",
+      "unit": "",
+      "note": "Hip or leg stiffness divided by weight times height. Lower is softer. Two values where the paper gives two flexible parts, such as hip roll and hip pitch here.",
+      "series": [
+       "Softer part",
+       "Stiffer part"
+      ],
+      "rows": [
+       [
+        "This robot",
+        1.0,
+        2.3
+       ],
+       [
+        "TALOS",
+        1.3,
+        3.0
+       ],
+       [
+        "Berkeley Humanoid Lite",
+        2.5,
+        null
+       ],
+       [
+        "Cassie leaf springs",
+        6.1,
+        7.0
+       ]
+      ],
+      "credit": "Values from Table I"
+     },
+     {
+      "t": "p",
+      "text": "The robot that nobody designed to be springy is several times softer than the one with springs in its legs."
+     }
+    ]
+   },
+   {
+    "id": "evidence",
+    "title": "What the evidence shows",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "In simulation, on a robot model none of the controllers had seen, everyone walks at the stock stiffness: success is at least 95% across the board. Change the stiffness and they separate."
+     },
+     {
+      "t": "bars",
+      "title": "Walks completed without a fall, by hip stiffness",
+      "unit": "%",
+      "note": "200 simulated walks per seed. Stock stiffness is 1. The correction was tuned for 1 and left alone.",
+      "series": [
+       "No correction",
+       "With correction",
+       "Learned with springs (PPO)"
+      ],
+      "rows": [
+       [
+        "0.35 × stock",
+        42,
+        84,
+        85
+       ],
+       [
+        "0.5 × stock",
+        78,
+        44,
+        100
+       ],
+       [
+        "4 × stock",
+        100,
+        84,
+        100
+       ],
+       [
+        "Rigid",
+        100,
+        0,
+        100
+       ]
+      ],
+      "credit": "Values from Table II"
+     },
+     {
+      "t": "p",
+      "text": "Read the bottom row again. A robot with perfectly rigid hips, the easy case, falls every time once it is given a correction meant for soft ones. Scaling the correction to 0.75 rescues the stiff legs, at 96 to 100%. Scaling it up to 1.5 drops success to 51% even at stock stiffness, which is what you'd expect as the loop gain approaches one."
+     },
+     {
+      "t": "p",
+      "text": "On the real robot the correction earns its place, because there the number matches the hardware. Without it, three runs broke into eight stretches of 5 to 111 steps, and four of those ended with the capture point running away. With it, one trial went 70 seconds and 272 steps without a fall. Variation in step time dropped from between 13 and 76 ms to 6 ms. The error in where the stance foot was believed to be fell from 36 mm to 15 mm."
+     },
+     {
+      "t": "figure",
+      "src": "hardware_dcm_steps_onoff.svg",
+      "alt": "Six small plots comparing step time and capture point position over six seconds, without and with the compensator; the uncompensated traces grow and stop early",
+      "caption": "Six seconds on hardware, without the correction (left) and with it (right). DCM is the capture point. On the left it spreads until the controller stops.",
+      "credit": "Lupu et al., Fig. 5, lower half",
+      "wide": true
+     }
+    ]
+   },
+   {
+    "id": "breaks",
+    "title": "Where it breaks",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "The authors are candid about three gaps. The spring model was checked against a single walking trial. Replaying that trial in simulation reproduces about half the foot error seen on hardware, so something else is bending too, perhaps the knee belt or the ankle. And the learned policies have not walked on the robot at all. The headline comparison puts a controller tested in both worlds against two tested in one."
+     },
+     {
+      "t": "p",
+      "text": "Learning also charged a fee. Trained with springs and a fixed 10 ms delay, the APG policy's success falls from 91% to 36% when 20 ms of delay is added, compared with its rigid-trained twin. Robustness to one thing was bought with fragility to another."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "A result the simple theory misses",
+      "text": "At half the stock stiffness, the correction should help: it moves the leg closer to its designed stiffness. It hurts, 44% against 78%. The paper places these falls in the 2.5 s startup and leaves the cause open. In a one-joint model a rigid leg with the correction also stays upright, so the falls need something the series-spring picture leaves out, most likely foot impacts and the 10 ms cycle. If you want a question of your own from this paper, take this one."
+     }
+    ]
+   },
+   {
+    "id": "conclusion",
+    "title": "What to keep",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "One spring per axis was enough to make a bendy printed robot walk steadily for over a minute. The same number, carried to a leg it did not fit, guaranteed a fall. If you correct for flex using measured torque, multiply your motor gain by your compliance before you switch it on. Under one is the entry requirement, and this robot shows that 0.69 already leaves little room for being wrong about the hardware."
+     }
+    ]
+   },
+   {
+    "id": "build",
+    "title": "What you could do with it",
+    "blocks": [
+     {
+      "t": "list",
+      "items": [
+       "**This week, with a printed arm and a kitchen weight.** Hang a known mass from the last link, hold the motor still, and measure how far the tip drops with a ruler or a marker and camera. Repeat at four loads. The slope is your $c$. Multiply by your servo's gain and see how close you are to one.",
+       "**A question the paper leaves open.** Printed plastic creeps and softens as it warms. If $c$ drifts during an hour of walking, a correction tuned cold is wrong by the end, and the figures above show wrong is expensive. Nobody in this paper measures it. Check the literature before you claim it as a gap.",
+       "**The alternative worth costing.** A second encoder on the leg side measures the bend directly, with no torque feedback and no loop gain to worry about. When is that cheaper than a careful calibration?"
+      ]
+     }
+    ]
+   }
+  ],
+  "recall": [
+   {
+    "q": "Why does correcting for flex with measured torque create positive feedback?",
+    "a": "A larger torque makes the correction command a larger angle. The motor's gain turns that angle back into more torque. The loop gain is the motor gain times the assumed compliance."
+   },
+   {
+    "q": "The correction is tuned for a soft hip, then used on a rigid one. What does the joint feel like, and why?",
+    "a": "Much stiffer than designed. The correction raises the motor's effective stiffness to cancel the bracket's bend. With no bend to cancel, all of the increase remains."
+   },
+   {
+    "q": "What did the learned policies do about the springs, and what did it cost them?",
+    "a": "They were trained with springs in the simulated hips, at varying stiffness, and found gaits that tolerate them. They lost tolerance to delay."
+   }
+  ]
+ },
+ "briefs": [
+  {
+   "title": "Sizing a quadruped from 22 others",
+   "field": "mechanisms",
+   "body": "Leg lengths are usually copied or guessed. This group collected dimensions from 22 robots and fitted equations that predict a whole machine from one known quantity, such as torso length, with 12 to 16% average error on robots left out of the fit. They then optimised a 43.2 kg design: the leg came out 11.8% lighter and, unlike the first attempt, met its stiffness limit.",
+   "look": "It treats existing robots as data, a method you could repeat for arms or grippers.",
+   "url": "https://arxiv.org/abs/2612.39072",
+   "from": "arXiv"
+  },
+  {
+   "title": "Feeling a wall through motor current",
+   "field": "control",
+   "body": "A two-handed teleoperation rig, about $3,000, gives the operator force feedback with no force sensors. It reads the current the arm's motors already report. With the robot hidden, 14 people detected 91% of obstacles, with a 20% false-alarm rate. The weakness is gravity: an outstretched arm strains against its own weight and that feels like contact.",
+   "look": "Three attempts to separate weight from contact each failed for a different physical reason. Read that section first.",
+   "url": "https://arxiv.org/abs/2612.37569",
+   "from": "arXiv"
+  },
+  {
+   "title": "A gripper whose fingers are conveyor belts",
+   "field": "mechanisms",
+   "body": "Fruit pickers lose time carrying each apple back to a bin. Here both fingers are driven belts. Run them together and the fruit travels through the hand; run them against each other and it rotates in place. For five fruits, continuous transfer cut the time by 35% against pick-and-place, and 47 of 50 attempts in a lab canopy succeeded.",
+   "look": "Finger spacing is bounded by two physical limits: bruising on one side, slipping on the other.",
+   "url": "https://arxiv.org/abs/2612.41306",
+   "from": "arXiv"
+  },
+  {
+   "title": "Is teaching a robot cheaper than programming it?",
+   "field": "field",
+   "body": "Across two sequences of 27 jobs, showing the robot what to do took 63% less operator time than programming it, and 38% more changeover time, because the cell stood idle while the model trained. Whether that saves money depends on what the operator does during training.",
+   "look": "A rare honest accounting of imitation learning, with break-even conditions you can put your own numbers into.",
+   "url": "https://arxiv.org/abs/2612.40286",
+   "from": "arXiv"
+  }
+ ],
+ "essay": {
+  "title": "The fork was an insult first",
+  "deck": "Six hundred years of suspicion about a small piece of metal",
+  "stage": "Clarity",
+  "paragraphs": [
+   "In the year 1004 a bride sat down to her wedding feast in Venice, opened a case and took out a fork.",
+   "It was gold and it had two prongs. Her name was Maria Argyropoulina, she was related to the emperor in Constantinople, and at home nobody would have looked up. People of her rank had been spearing their dinner for generations. The Venetians ate with their hands. They watched her lift a piece of food to her mouth without touching it, and they did not think *how clean*. They thought she was being rude.",
+   "Try it from their side of the table. You are the most powerful family in the city. You have put out your best food, and everyone is reaching into it, as people who trust each other do. Your son's new wife reaches into her luggage instead. She has brought a tool, in gold, whose only purpose is to keep your dinner off her skin.",
+   "A few years later she died of plague, still young, and a churchman named Peter Damian knew exactly why. She had been too fine to use the fingers God gave her. He accused her of \"excessive delicacy\", and Venice nodded, and the story settled into the shape in which we still tell it: proud princess, wicked fork, prompt punishment.",
+   "It is a wonderful story with one weak joint. Damian was born in about 1007. He never saw the feast. He was passing on gossip about a dead foreigner, and he told it so well that later writers pinned the same fork on a different princess, who married a different doge some seventy years afterwards. Nobody seems to have minded. The woman could be swapped as long as the warning stayed.",
+   "So the fork waited. It did well in Italy, where people had begun eating pasta and had discovered what pasta does to fingers. Elsewhere it stayed a foreign habit, and six centuries after the wedding it was still standing at the English border with its papers in its hand.",
+   "The man who tried to bring it in was called Thomas Coryat. In 1608 he travelled through Italy, much of it on foot, and noticed that people there held their meat steady with a little fork while they cut it. He asked about this. The answer, which he printed in 1611, was that an Italian could not bear to have his dish touched with fingers, since not everyone's fingers were equally clean.",
+   "Coryat was delighted and took up the fork himself, in Italy, then in Germany, then at home. His friends gave him a nickname: Furcifer. To enjoy it you need two scraps of Latin. *Furca* is a fork, so a *furcifer* is a man who carries one. It was also the ordinary word for a scoundrel on his way to be hanged.",
+   "Notice what had happened to the charge. The princess was condemned for behaving as though her own hands were too good for the food. Coryat was laughed at for repeating, cheerfully and in print, that other people's hands were not good enough. In six hundred years the insult had turned to face the other way, and the fork had not changed at all.",
+   "I find this a useful thing to know at dinner. We talk about manners as though someone had once sat down and worked out the sensible way to eat. The fork suggests a different history. A habit arrives from abroad, looks like an affectation, and is mocked. A few people keep it up. Their children never learn that it was strange. By the early nineteenth century the fork had its four tines, and the person who reached into the dish with a bare hand was the one being stared at.",
+   "Nobody had proved the princess right. The room had simply filled, over eight hundred years, with people who took her side without knowing there had been one."
+  ],
+  "figure": {
+   "src": "tines.svg",
+   "alt": "Line drawings of a two-pronged, a three-pronged and a four-pronged fork",
+   "caption": "Two prongs, then three, then the four we use now. Drawn for this issue.",
+   "after": 9
+  },
+  "craft": {
+   "name": "Open on a thing",
+   "week": 0,
+   "note": "The essay is about how manners change. It doesn't say so until the tenth paragraph. By then you have a fork, a dead princess and a man with a rude nickname to hang the idea on.",
+   "spots": [
+    {
+     "quote": "opened a case and took out a fork.",
+     "note": "The most important word sits last in the sentence, where the stress falls. \"She took a fork out of a case\" has the same facts and no opening."
+    },
+    {
+     "quote": "It is a wonderful story with one weak joint.",
+     "note": "Praise, then a turn, in ten words. The reader leans in because something is about to be taken away."
+    },
+    {
+     "quote": "In six hundred years the insult had turned to face the other way, and the fork had not changed at all.",
+     "note": "This is the idea of the essay, and it comes out as a picture: an insult that can turn round, an object that stays still."
+    }
+   ]
+  },
+  "words": [
+   {
+    "word": "affectation",
+    "sense": "a manner put on to impress, which other people can see through",
+    "line": "His accent was an affectation that slipped whenever he was tired."
+   },
+   {
+    "word": "delicacy",
+    "sense": "here in its older sense: fastidiousness, being too refined for ordinary things",
+    "line": "She had the delicacy to be offended by the soup, and the appetite to finish it."
+   },
+   {
+    "word": "pin on",
+    "sense": "to attach blame or a story to someone, often the wrong someone",
+    "line": "Half the jokes in the office were pinned on him, and he never denied one."
+   }
+  ],
+  "exercise": "Pick an object within reach. Write 120 words about it. Let the object do something in the first sentence, and hold back what you think about it until the last third.",
+  "sources": [
+   {
+    "title": "Fork, Wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Fork"
+   },
+   {
+    "title": "The thousand-year story of how the fork crossed Europe, Popular Science",
+    "url": "https://www.popsci.com/science/the-thousand-year-story-of-how-the-fork-crossed-europe-and-onto-your-plate-today"
+   },
+   {
+    "title": "The origins of the fork, Leite's Culinaria",
+    "url": "https://leitesculinaria.com/1157/writings-origins-fork.html"
+   },
+   {
+    "title": "Coryat's Crudities, 1611, Internet Archive",
+    "url": "https://archive.org/stream/coryatscrudities01coryuoft/coryatscrudities01coryuoft_djvu.txt"
+   }
+  ]
+ }
+}

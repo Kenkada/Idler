@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 250" role="img" aria-label="Three forks side by side with two, three and four tines">
+<g fill="none" stroke="#3445B8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M96 18V104Q96 128 114 134V232M132 18V104Q132 128 114 134"/><circle cx="114" cy="238" r="5"/>
+<path d="M292 22V92Q292 128 320 134Q348 128 348 92V22M320 22V134M314 134Q316 190 311 236H329Q324 190 326 134"/>
+<path d="M494 26V84Q494 126 526 134Q558 126 558 84V26M515.3 26V88M536.6 26V88M515.3 88Q526 98 536.6 88M519 133Q523 190 514 226Q526 246 538 226Q529 190 533 133"/>
+</g></svg>
