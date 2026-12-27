@@ -246,6 +246,7 @@ def main():
     if not issues: sys.exit("no issues to build")
     found = {(m["tex"], True) for m in MODELS.values()}; collect(issues, found); render_tex(found)
     shutil.rmtree(OUT, ignore_errors=True); shutil.copytree(ROOT / "site", OUT, ignore=shutil.ignore_patterns("katex.min.js")); shutil.copytree(ROOT / "media", OUT / "media")
+    site = os.environ.get("SITE_URL", "https://kenkada.github.io/Idler/"); base_path = "/" + site.split("//", 1)[1].split("/", 1)[1]
     w = lambda p, s: ((OUT / p).parent.mkdir(parents=True, exist_ok=True), (OUT / p).write_text(s))
     w("index.html", home(issues[0])); w("issues.html", listing(issues))
     for i in issues:
@@ -254,9 +255,9 @@ def main():
     w("models.html", shell("Working models | Idler", '{{top}}<main id="main" class="page"><div class="wrap"><h1>Working models</h1><p>Every small model used in the reports, in one place. Each solves the equation printed under it while you drag.</p><div class="bench">' + "".join(model(m) for m in MODELS) + "</div></div></main>", "", cur="Models"))
     w("notebook.html", shell("Notebook | Idler", '{{top}}<main id="main" class="page nb"><div class="wrap"><h1>Your notebook</h1><p>Kept in this browser only. To move it to another device, save the file here and load it there.</p><div class="btnrow"><button class="btn" id="export">Save my notebook</button><label class="btn quiet">Load a notebook<input id="import" type="file" accept="application/json" style="position:absolute;opacity:0;width:1px"></label></div><p class="saved" id="nb-msg"></p>'
       '<section id="nb-words"><h2>Words you kept</h2></section><section id="nb-try"><h2>Your own approaches</h2></section><section id="nb-write"><h2>Your writing</h2></section></div></main>', "", cur="Notebook"))
-    w("404.html", shell("Not here | Idler", '{{top}}<main id="main" class="page"><div class="wrap"><h1>No issue at this address</h1><p><a href="/idler/issues.html">See every issue</a></p></div></main>', "/idler/"))
+    w("404.html", shell("Not here | Idler", '{{top}}<main id="main" class="page"><div class="wrap"><h1>No issue at this address</h1><p><a href="' + base_path + 'issues.html">See every issue</a></p></div></main>', base_path))
     w("issues.json", json.dumps([{"date": i["date"], "report": f"d/{i['date']}/report.html" if i.get("report") else None, "essay": f"d/{i['date']}/essay.html" if i.get("essay") else None} for i in issues]))
-    w("feed.xml", feed(issues, os.environ.get("SITE_URL", "https://kenkada.github.io/idler/"))); w(".nojekyll", "")
+    w("feed.xml", feed(issues, site)); w(".nojekyll", "")
     print(f"built {len(issues)} issue(s); newest {issues[0]['date']}, {minutes(issues[0])} min")
 
 

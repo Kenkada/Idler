@@ -1,7 +1,7 @@
 # Idler
 
 One robotics paper explained properly and one well-made essay, every day.
-Live at https://kenkada.github.io/idler/
+Live at https://kenkada.github.io/Idler/
 
 An idler gear passes motion between two others. *The Idler* was also Samuel Johnson's essay series, begun in 1758.
 

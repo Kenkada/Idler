@@ -3,7 +3,7 @@ import datetime as dt, json, re, time, urllib.error, urllib.parse, urllib.reques
 import xml.etree.ElementTree as ET
 from bs4 import BeautifulSoup
 
-UA = {"User-Agent": "IdlerReader/1.0 (personal reading site; https://github.com/Kenkada/idler)"}
+UA = {"User-Agent": "IdlerReader/1.0 (personal reading site; https://github.com/Kenkada/Idler)"}
 ATOM = "{http://www.w3.org/2005/Atom}"
 squash = lambda s: re.sub(r"\s+", " ", s or "").strip()
 OPEN = re.compile(r"creativecommons\.org/(licenses/(by(?:-nc)?(?:-sa|-nd)?)/([\d.]+)|publicdomain/zero/([\d.]+))", re.I)
