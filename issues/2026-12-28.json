@@ -1,0 +1,560 @@
+{
+ "date": "2026-12-28",
+ "field": "mechanisms",
+ "report": {
+  "title": "Big motors, short gearboxes, and one number for surviving impact",
+  "deck": "In 2017 the MIT Cheetah team made the case for running legs without springs or joint torque sensors. Their design turns on motor diameter, reflected inertia, and a ratio you can compute straight from CAD.",
+  "lead": null,
+  "sections": [
+   {
+    "id": "aim",
+    "title": "What they were fighting in 2017",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "When this paper appeared in 2017, building an electric leg that could strike concrete over and over left you with two awkward options. One came straight from factory floors: put a high-ratio gearbox on a fast, skinny motor, bolt a torque sensor to the joint, and run active impedance control. The DLR Lightweight Robot III proved that approach could soften collisions after a sensor detected them. It still could not absorb the initial rigid-body spike on a running leg, because a heavily geared rotor refuses to spin backwards in the first millisecond of contact."
+     },
+     {
+      "t": "p",
+      "text": "The second option inserted a physical spring between gearbox and leg. Series elastic actuators (SEAs), used in quadrupeds like StarlETH, and variable stiffness actuators (VSAs) decoupled the heavy rotor from ground shock. You paid for that safety with extra parts, higher mass, and slower closed-loop force control, because any push from the motor had to wind up the spring before reaching the floor. Running animals demand brutal loads: a human at 4.5 m/s puts around three times bodyweight into each leg, and a 75 kg human jumping hits roughly 200 Nm at the knee, above the 170 Nm peak torque of a 1270 kg Toyota Corolla engine at 4000 rpm. A dog galloping at 9 m/s hits 2.6 times bodyweight inside a stance lasting about 70 ms, just 20% of the stride."
+     },
+     {
+      "t": "p",
+      "text": "Haptic arms such as the PHANTOM had already tried a third route at tiny forces, commanding contact force from motor current alone. Nobody had scaled that to a running machine. The question Wensing and colleagues tackled is worth your evening whether you build quadrupeds or tabletop arms: how do you deliver high transient torque, keep the actuator light, control foot forces rapidly, and survive repeated collisions without springs or joint torque sensors?"
+     }
+    ]
+   },
+   {
+    "id": "before",
+    "title": "What you need first",
+    "blocks": [
+     {
+      "t": "h",
+      "text": "Reflected inertia and effective mass"
+     },
+     {
+      "t": "p",
+      "text": "A gearbox with ratio $N$ boosts motor torque by $N$ and forces the rotor to spin at $N$ times the joint angular velocity $\\dot{\\theta}$. Its rotational kinetic energy is $\\frac{1}{2} J_r (N\\dot{\\theta})^2 = \\frac{1}{2}(J_r N^2)\\dot{\\theta}^2$. From the joint side, a rotor with inertia $J_r$ behaves like a flywheel scaled by $N^2$."
+     },
+     {
+      "t": "model",
+      "id": "gear",
+      "ask": "Sweep the gear ratio upward while watching reflected inertia alongside torque. Notice how fast the output shaft becomes hard to backdrive once the ratio climbs."
+     },
+     {
+      "t": "p",
+      "text": "To see what that inertia does during a collision, collapse a leg into a vertical rack-and-pinion model: body mass $m_b$, leg mass $m_l$, pinion radius $r$, reflected actuator inertia $I$ at the pinion, and a lumped ground and footpad spring $k_i$. Writing the Lagrangian dynamics and taking the Laplace transform gives the effective mass $m_e$ felt by the ground spring. If $I$ vanishes, the ground only hits the light leg $m_l$. As $I$ grows huge, the pinion locks and the ground has to stop $m_l + m_b$ together. That scalar $m_e$ is the one-dimensional version of the operational-space inertia matrix $\\Lambda$ used later for articulated legs."
+     },
+     {
+      "t": "eq",
+      "tex": "J_{\\mathrm{ref}} = J_r N^2, \\qquad m_e = \\frac{m_b I + m_l I + r^2 m_b m_l}{m_b r^2 + I}, \\qquad \\Lambda = (J H^{-1} J^T)^{-1}",
+      "legend": [
+       [
+        "J_{\\mathrm{ref}}",
+        "rotor inertia reflected to the joint"
+       ],
+       [
+        "J_r, N",
+        "bare rotor inertia and gear ratio"
+       ],
+       [
+        "m_e",
+        "effective mass felt at impact in the 1-DoF leg"
+       ],
+       [
+        "\\Lambda",
+        "operational-space inertia matrix at the foot contact"
+       ],
+       [
+        "J, H",
+        "contact Jacobian and full robot mass matrix"
+       ]
+      ],
+      "say": "Gearboxes magnify rotor inertia quadratically, and any jump in actuator inertia pushes more of the body's mass directly into the collision."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Why a tiny rotor behind big gears hits harder",
+      "text": "HUBO Plus uses a bare motor rotor of $3.33 \\times 10^{-6}\\text{ kg m}^2$, which is 90.9 times smaller than the MIT Cheetah's custom rotor ($3.0279 \\times 10^{-4}\\text{ kg m}^2$). Put Cheetah behind a 5.8:1 gearbox and HUBO behind 160:1, and reflected inertia flips completely: $0.0102\\text{ kg m}^2$ versus $0.0852\\text{ kg m}^2$, making HUBO 8.37 times stiffer to spin back at the joint. Plugging both into the 1-DoF leg model ($m_b = 32\\text{ kg}$, $m_l = 3\\text{ kg}$, $r = 0.1\\text{ m}$, $k_i = 10^6\\text{ N/m}$) raises effective impact mass from 3.99 kg to 9.73 kg. On a 1 m/s drop, the passive dynamic term $\\dot{y}_{b,0}\\sqrt{k_i m_e}$ climbs from 1997 N to 3119 N.",
+      "calc": [
+       {
+        "expr": "3.0279e-4 / 3.33e-6",
+        "value": 90.9
+       },
+       {
+        "expr": "3.0279e-4 * 5.8**2",
+        "value": 0.01019
+       },
+       {
+        "expr": "3.33e-6 * 160**2",
+        "value": 0.08525
+       },
+       {
+        "expr": "(3.33e-6 * 160**2) / (3.0279e-4 * 5.8**2)",
+        "value": 8.37
+       },
+       {
+        "expr": "(32*0.0102 + 3*0.0102 + 0.1**2*32*3) / (32*0.1**2 + 0.0102)",
+        "value": 3.99
+       },
+       {
+        "expr": "(32*0.0852 + 3*0.0852 + 0.1**2*32*3) / (32*0.1**2 + 0.0852)",
+        "value": 9.73
+       },
+       {
+        "expr": "sqrt(1e6 * ((32*0.0102 + 3*0.0102 + 0.1**2*32*3) / (32*0.1**2 + 0.0102)))",
+        "value": 1997
+       },
+       {
+        "expr": "sqrt(1e6 * ((32*0.0852 + 3*0.0852 + 0.1**2*32*3) / (32*0.1**2 + 0.0852)))",
+        "value": 3119
+       }
+      ]
+     },
+     {
+      "t": "h",
+      "text": "Compliance sets a ceiling on force bandwidth"
+     },
+     {
+      "t": "p",
+      "text": "The same rigid-transmission model gives one natural frequency, $\\omega_n = \\sqrt{k_i/m_e}$. With parameters matching a Cheetah leg landing on hard ground with a 3 mm rubber footpad ($I = 0.010\\text{ kg m}^2$, $k_i = 10^6\\text{ N/m}$, $m_l = 3\\text{ kg}$, $m_b = 32\\text{ kg}$, $r = 0.1\\text{ m}$), the paper reports $\\omega_n = 79.7\\text{ Hz}$. Drop a series spring $k_s$ between motor and pinion and a second mode appears. For soft springs, ground stiffness and leg mass stop mattering, and the lowest mode falls to $\\tilde{\\omega}_1 \\approx \\sqrt{k_s / \\frac{I r^2 m_b}{I + r^2 m_b}}$. Inserting $k_s = 70\\text{ Nm/rad}$, similar to StarlETH, pulls $\\omega_1$ down to 13.5 Hz, close to StarlETH's reported 9 Hz closed-loop torque bandwidth. You can force a controller faster than $\\omega_1$, though doing so burns torque fighting natural spring motion and amplifies model errors."
+     },
+     {
+      "t": "h",
+      "text": "Motor diameter versus length, and burst heating"
+     },
+     {
+      "t": "p",
+      "text": "Approximate a cylindrical brushless motor as thin stator and rotor shells of fixed radial thickness $t_s$ and $t_r$, gap radius $r_g$ at the air gap, and axial stack length $l$. At constant current density and ignoring end effects, steady-state temperature and magnetic shear stress $\\sigma_s$ stay constant across designs. Mass grows with shell area, $M \\propto r_g l$. Rotor inertia rises as $J \\propto r_g^3 l$. Torque equals force times lever arm, giving $\\tau = 2\\pi r_g^2 l \\sigma_s \\propto r_g^2 l$. Divide through and axial length disappears: torque per unit mass rises with $r_g$, while torque per rotor inertia drops as $1/r_g$. With fixed wire gauge so winding count tracks $r_g$ and wire length tracks $n l$, torque efficiency $K_M^2 = K_t^2/R$ scales as $r_g^3 l$. Lengthening a motor simply stacks identical rings on one axle."
+     },
+     {
+      "t": "p",
+      "text": "Manufacturer datasheets list continuous torque set by steady copper heating, $I^2 R$. Legged robots alternate short pushes with unloaded swing. Electromagnetic motors already deliver 3 to 5 kW/kg continuously (up to 7 kW/kg), far above biological muscle's 0.3 kW/kg peak. During stance you can briefly drive well past the continuous rating, stopping short of magnetic saturation (where the torque constant bends downward) and demagnetisation (which ruins the rotor magnets)."
+     },
+     {
+      "t": "model",
+      "id": "heat",
+      "ask": "Pulse the motor in short, high-torque bursts separated by cool-down gaps, mimicking stance and swing. Compare how much torque you can use briefly against the steady continuous limit."
+     }
+    ]
+   },
+   {
+    "id": "attempt",
+    "title": "Try it before you read on",
+    "blocks": [
+     {
+      "t": "attempt",
+      "prompt": "You hold a fixed motor mass budget $M$ and must deliver a required joint torque $\\tau_{\\mathrm{out}}$. You can reshape the motor between wide-and-flat (large $r_g$, short $l$) or long-and-skinny (small $r_g$, long $l$) with constant wall thicknesses, and pair it with any gear ratio $N$ that hits $\\tau_{\\mathrm{out}}$. First pretend the gearbox is massless, frictionless, and has zero inertia: how does reflected rotor inertia $J_{\\mathrm{ref}}$ scale with $r_g$? Then add a real gearbox whose mass, friction, and inertia grow with $N$: which motor shape wins?",
+      "hint": "Hold $M \\propto r_g l$ fixed to express $l$ in terms of $r_g$, solve $\\tau_{\\mathrm{out}} = N\\tau$ for $N(r_g)$, and substitute both into $J_{\\mathrm{ref}} = J_r N^2$."
+     }
+    ]
+   },
+   {
+    "id": "method",
+    "title": "How they designed it and scored backdrivability",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "With ideal gears, geometry cancels completely. Fixed mass forces $l \\propto 1/r_g$, so required gear ratio drops as $N = \\tau_{\\mathrm{out}} / (2\\pi r_g^2 l \\sigma_s) \\propto 1/r_g$. Reflected inertia evaluates to $J_{\\mathrm{ref}} = 2\\pi r_g^3 l t_r \\rho_r N^2 \\propto r_g^3 \\cdot r_g^{-1} \\cdot r_g^{-2} = r_g^0$. A wide pancake and a skinny tube tie."
+     },
+     {
+      "t": "p",
+      "text": "Real gearboxes break that tie immediately. Every extra stage adds mass, friction, and gear inertia that climb monotonically with $N$. Making the motor wider shrinks $N$, frees mass inside the budget for active copper and iron, cuts friction, boosts torque density, raises mechanical bandwidth, and trims reflected inertia. Followed to its logical end, that argument calls for direct drive with no gearbox at all. Packaging shuts that door: a direct-drive motor matching the Cheetah's torque target would span 76.2 cm in diameter and only 5 mm thick. So the design rule becomes blunt: choose the widest gap radius your chassis can swallow and the smallest gear ratio that clears peak torque."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Checking the pancake against the real motor",
+      "text": "Compare the hypothetical 76.2 cm by 5 mm direct-drive motor with the 12.5 cm by 3 cm motor envelope actually built into the Cheetah (using outer diameter as a rough stand-in for gap radius). Their thin-wall mass proxy $r l$ matches to within 1.6%: dividing one by the other gives 1.016. Trading a 6.10 times smaller diameter for a 6.0 times longer stack lowers the motor's torque proxy $r^2 l$ by a factor of 6.19, right beside the 5.8:1 gearbox they bolted on.",
+      "calc": [
+       {
+        "expr": "((0.762/2)*0.005)/((0.125/2)*0.03)",
+        "value": 1.016
+       },
+       {
+        "expr": "0.762/0.125",
+        "value": 6.1
+       },
+       {
+        "expr": "0.03/0.005",
+        "value": 6.0
+       },
+       {
+        "expr": "((0.762/2)**2*0.005)/((0.125/2)**2*0.03)",
+        "value": 6.19
+       }
+      ]
+     },
+     {
+      "t": "p",
+      "text": "To compare inertial backdrivability across different robot scales, the authors extend the 1-DoF effective mass into floating-body rigid-body impact dynamics. An impact velocity $v = J\\dot{q}$ delivers an instantaneous impulse $\\rho = -\\Lambda v$, where the mass matrix splits into rigid links plus actuator inertia, $H = H_{rb} + H_{mot}$. As a worst-case yardstick, freeze every joint ($H_{mot} \\to \\infty$), giving the locked inertia $\\Lambda_L = (J_b H_{bb}^{-1} J_b^T)^{-1}$. Because the Schur complement proof guarantees $\\Lambda \\preceq \\Lambda_L$, comparing $\\Lambda$ against $\\Lambda_L$ normalises away overall robot weight."
+     },
+     {
+      "t": "eq",
+      "tex": "\\Pi = I - \\Lambda \\Lambda_L^{-1}, \\qquad \\xi = \\det(\\Pi) \\in [0, 1], \\qquad \\xi_x = 1 - \\frac{x^T \\Lambda x}{x^T \\Lambda_L x}",
+      "legend": [
+       [
+        "\\Pi",
+        "Impact Mitigation Matrix (IMM)"
+       ],
+       [
+        "\\Lambda, \\Lambda_L",
+        "contact inertia with joints free versus locked"
+       ],
+       [
+        "\\xi",
+        "nondimensional Impact Mitigation Factor (IMF)"
+       ],
+       [
+        "\\xi_x",
+        "directional IMF (DIMF) along unit vector $x$"
+       ]
+      ],
+      "say": "An IMF near 1 means free joint dynamics shield the leg from body mass at impact; an IMF near 0 means the leg strikes like a locked bar, and $\\xi_x$ gives the fraction of kinetic energy loss saved in direction $x$."
+     },
+     {
+      "t": "p",
+      "text": "One subtlety matters for series springs inside this metric. Adding an SEA decouples rotor inertia from the foot during an instantaneous impulse, lowering $\\Lambda$ and boosting $\\xi$. Changing the spring's actual stiffness number leaves $\\xi$ untouched, because an ideal impulse ignores time duration; stiffness only smears the same impulse over a wider window."
+     },
+     {
+      "t": "p",
+      "text": "On hardware, the MIT Cheetah team built custom motors hitting about 27 Nm/kg standalone saturation torque density (triple the 9 Nm/kg Emoteq HT-5001 used in version 1), packed inside a 12.5 cm diameter by 3 cm length envelope. A single-stage 1:5.8 planetary gearbox with four planets (also the largest standard single-stage ratio available in commodity English gear teeth) sized peak ground force for speeds up to 13.5 m/s. Two actuators sit coaxially inside each 3.65 kg shoulder module (2.00 kg motors, 0.42 kg heat-treated steel gears, 1.23 kg framing): one drives the hip directly, the other drives the knee through a parallel linkage. Three ABS plastic leg links weigh just 850 g combined, with tendons carrying tensile stress to reduce bending, placing the leg's centre of mass inside the shoulder module."
+     },
+     {
+      "t": "flow",
+      "title": "Proprioceptive force control loop",
+      "nodes": [
+       [
+        "plan",
+        "Bounding law",
+        "outputs desired foot force f_pro"
+       ],
+       [
+        "jac",
+        "Static Jacobian",
+        "tau_d = S_l J^T f_pro"
+       ],
+       [
+        "curr",
+        "Current loop (20 kHz)",
+        "tracks stator winding current"
+       ],
+       [
+        "mech",
+        "Motor + 5.8:1 gears",
+        "turns current into joint torque"
+       ],
+       [
+        "foot",
+        "ABS leg & floor",
+        "delivers ground reaction force"
+       ]
+      ],
+      "back": {
+       "from": "mech",
+       "to": "curr",
+       "label": "winding current only"
+      },
+      "caption": "No joint torque sensor, no foot load cell, and no dynamic model appear anywhere in the loop."
+     }
+    ]
+   },
+   {
+    "id": "new",
+    "title": "What was new in 2017, and what they expected",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Every individual piece in this paper already existed in textbooks or earlier machines: operational-space inertia, $N^2$ reflected inertia, direct-drive transparency, thin-wall motor scaling, and current-based force control from haptics like the PHANTOM. Two contributions were genuinely fresh in 2017. First, assembling those pieces into a unified actuator recipe for high-force running machines under the label proprioceptive actuation. Second, introducing IMF and DIMF so engineers could score inertial backdrivability on one dimensionless scale across machines ranging from quadrupeds to humanoids."
+     },
+     {
+      "t": "p",
+      "text": "To check the thin-wall scaling laws, the authors plotted datasheet numbers from the Emoteq frameless HT series against gap radius. The drift matches the violated thickness assumption: in real Emoteq motors, stator thickness scales as $t_s \\propto r_g^{0.8}$ and rotor thickness as $t_r \\propto r_g^{0.4}$."
+     },
+     {
+      "t": "p",
+      "text": "The authors ended with modest expectations grounded in their own gaps: wider use of proprioceptive actuators beyond running robots into disaster response and home assistance, future IMF extensions covering finite-duration non-impulsive impacts, stiffer-per-mass legs to lift structural vibration frequencies, and better a priori gear-loss modelling to push locomotion past animal efficiency (the Cheetah had already reached a cost of transport of 0.5)."
+     }
+    ]
+   },
+   {
+    "id": "evidence",
+    "title": "What the evidence shows",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Using CAD models and published specifications, the authors computed IMF and directional IMF across knee angles for Cheetah, StarlETH, HUBO Plus, and hypothetical SEA versions of Cheetah and HUBO. For Cheetah, out-of-plane rotor inertias sit in the same ballpark as link inertias, so full CAD rotor and planetary gear inertias were kept inside $H$."
+     },
+     {
+      "t": "bars",
+      "title": "Average IMF kept compared with a hypothetical SEA version",
+      "unit": "%",
+      "note": "Mean ratio of unmodified robot IMF to the same robot fitted with series elastic decoupling, across evaluated knee angles.",
+      "series": [
+       "IMF retained vs SEA version"
+      ],
+      "rows": [
+       [
+        "MIT Cheetah (5.8:1)",
+        90.0
+       ],
+       [
+        "HUBO Plus (160:1)",
+        52.0
+       ]
+      ],
+      "credit": "Values from Section V-A"
+     },
+     {
+      "t": "p",
+      "text": "StarlETH achieves the highest overall IMF across the range of knee angles. Both quadrupeds dip sharply at small knee angles because straightening the leg degrades vertical backdrivability $\\xi_z$, sending floor shocks straight up into the body. Near a collapsed knee angle of $\\pi$ rad, horizontal $\\xi_x$ drops as well. HUBO stays flatter across knee angles since its extra hip and ankle joints keep decoupling upper-body mass, yet its 160:1 gearboxes and distal actuator mass leave it retaining only 52% of what an SEA conversion would give."
+     },
+     {
+      "t": "p",
+      "text": "Next came a 100 N radial step test inside a Zwick Roell material testing machine fitted with an ATI delta six-axis sensor (1980 N z-axis limit, 0.25 N resolution). Commanded current tracked at 20 kHz with a rise time of 0.875 ms (400 Hz bandwidth). Measured foot force took 3.38 ms to rise (103.7 Hz bandwidth) and 55 ms to settle. Structural compliance in the leg structure absorbed most of the gap between electrical speed and floor speed."
+     },
+     {
+      "t": "p",
+      "text": "Finally, the robot bounded freely across a flush-mounted ATI delta sensor using only the static Jacobian mapping, hitting contact times down to 85 ms and peak vertical forces above 450 N. Elsewhere the paper notes the same platform ran up to 6 m/s and jumped obstacles up to 80% of nominal leg length."
+     },
+     {
+      "t": "bars",
+      "title": "Post-impact force tracking error during 3D bounding",
+      "unit": "%",
+      "note": "Average tracking error evaluated after measured vertical force crosses commanded force, excluding the initial impact spike.",
+      "series": [
+       "Horizontal fx avg error",
+       "Vertical fz avg error"
+      ],
+      "rows": [
+       [
+        "D = 0.579 (high)",
+        24.35,
+        18.2
+       ],
+       [
+        "D = 0.410 (medium)",
+        27.54,
+        14.19
+       ],
+       [
+        "D = 0.298 (low)",
+        33.52,
+        22.91
+       ]
+      ],
+      "credit": "Values from Table II"
+     },
+     {
+      "t": "p",
+      "text": "Read those numbers plainly. Losing 14.19% to 22.91% vertically and up to 33.52% horizontally looks sloppy beside a factory position loop. Here it happens with zero dynamic model, zero foot sensing, and no impact compensation, yet still lands fast enough to keep a bounding quadruped stable."
+     }
+    ]
+   },
+   {
+    "id": "breaks",
+    "title": "Where it breaks, and what is missing",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "First, the comparison against SEAs and torque-sensed robots happens purely on paper and CAD. There is no shared drop test, no bench step-response side by side with StarlETH, and no common hardware baseline. Even inside the CAD IMF plots, modelling fidelity differs across machines: StarlETH is credited with zero reflected actuator inertia (ideal decoupling), Cheetah carries CAD rotor and planetary gear inertias, and HUBO Plus relies on URDF parameters while omitting gear-reduction inertia."
+     },
+     {
+      "t": "p",
+      "text": "Second, the bounding dataset is thin. Table II lists no sample sizes, no variance or error bars, and measures only the front-left leg. Evaluation windows begin only after measured $f_z$ crosses commanded $f_z$, which removes the initial impact transient from the reported error. Lateral forces $f_y$ go unreported because the hip ab/ad axis kept a more conventional actuator. Third, 2017 hardware and modelling limits sit right in the open: thermal rise during repeated burst overloads is never measured, gear-friction modelling was judged too messy for efficiency optimisation, saturation bends the torque-current curve nonlinearly, and driving past demagnetisation permanently weakens the magnets. Motor scaling validation also draws from just one catalogue series (Emoteq HT)."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Bench numbers, ringing gaps, and open puzzles",
+      "text": "Checking Table I with the standard rule $f_{3\\mathrm{dB}} T_r = 0.35$ confirms both entries ($0.35 / 0.000875 = 400.0\\text{ Hz}$, and $0.35 / 0.00338 = 103.6\\text{ Hz}$, matching the reported 103.7 Hz within rounding). Two oddities in the experiments stay unexplained. First, vertical error in Table II dips to 14.19% at medium duty ratio ($D = 0.410$) instead of falling steadily as $D$ rises, despite the text claiming higher $D$ generally tracks better. Second, the first hop at $D = 0.579$ rings vertically near 20 Hz, which is 5.19 times slower than the 103.7 Hz bench bandwidth and equals 1.7 cycles inside an 85 ms stance. The authors blame unmodelled leg compliance without explaining why the leg feels so much softer bounding than clamped inside the Zwick Roell machine. Ask yourself what boundary condition changed between the vertical press and an angled dynamic strike. They also never report how much IMF changed when moving from the 9 Nm/kg Emoteq motor to a custom motor with triple the rotor inertia, nor whether controllers steer clear of low-IMF straight-leg landings.",
+      "calc": [
+       {
+        "expr": "0.35 / 0.000875",
+        "value": 400.0
+       },
+       {
+        "expr": "0.35 / 0.00338",
+        "value": 103.6
+       },
+       {
+        "expr": "103.7 / 20",
+        "value": 5.19
+       },
+       {
+        "expr": "20 * 0.085",
+        "value": 1.7
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "conclusion",
+    "title": "What to keep",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Reflected inertia climbs as $N^2$, motor torque per kilogram grows with gap radius, and adding a soft series spring caps closed-loop force bandwidth near its lowest structural mode. When your robot has to hit hard surfaces and respond inside tens of milliseconds, put your mass budget into the widest motor that fits your chassis and the smallest gear ratio that clears peak torque. Pull that mass close to the hip, keep links light, and check structural flex early so you do not mistake a 400 Hz current loop for a 400 Hz leg."
+     }
+    ]
+   },
+   {
+    "id": "build",
+    "title": "What you could do with it",
+    "blocks": [
+     {
+      "t": "list",
+      "items": [
+       "**This week, with cheap parts.** Pair a flat gimbal or drone BLDC outrunner through a printed 5:1 or 6:1 single-stage reduction (or belt drive) and compare it against a high-ratio geared DC motor of similar total mass. Tie a kitchen weight to a 10 cm arm to measure static backdrive torque and calculate $J_{\\mathrm{ref}} = J_r N^2$ for both. Tap a cheap load cell with a step in motor current to see how well raw winding current tracks foot force and how much frame flex cuts your rise-time bandwidth.",
+       "**A question worth checking against the literature.** IMF scores instantaneous rigid-body impacts and ignores both ground damping and winding heat rise under repeated stance bursts. Check whether subsequent papers extended IMF to finite-duration compliant contacts and thermal duty limits (needs checking).",
+       "**An alternative design worth costing.** Price a single-stage steel planetary gearbox like the Cheetah's 0.42 kg unit against a toothed-belt or capstan reduction of the same ratio. Belts and cables trim backlash and machining cost while keeping motors tucked back at the hip, though stretch acts like a hidden series spring and pulls mechanical force bandwidth downward."
+      ]
+     }
+    ]
+   }
+  ],
+  "recall": [
+   {
+    "q": "With a fixed motor mass budget and ideal massless gears, why does widening a motor fail to lower reflected rotor inertia?",
+    "a": "Holding mass constant as gap radius rises forces axial length to shrink inversely with radius. Because torque goes as radius squared times length, required gear ratio falls inversely with radius. Rotor inertia scales as radius cubed times length, which grows as radius squared and exactly cancels the squared drop in gear ratio. Only real gear mass, friction, and inertia tip the balance toward wider motors."
+   },
+   {
+    "q": "Why does inserting a series spring change a robot's Impact Mitigation Factor (IMF), while changing that spring's stiffness value does not?",
+    "a": "IMF models impact as an instantaneous rigid-body impulse governed solely by inertia. Placing a spring in series decouples rotor inertia from the foot at that instant, lowering contact inertia and raising IMF. Changing the spring's stiffness changes how long the force pulse spreads out over time, leaving the initial impulse unchanged."
+   },
+   {
+    "q": "Why can leg compliance ruin force-control bandwidth even after removing series springs and joint torque sensors?",
+    "a": "A fast current loop only controls torque at the motor windings. Flex in frames, gear teeth, tendons, or links sits in series between the motor and the floor like an unintended spring, lowering the mechanical natural frequency and introducing ringing that delays and distorts actual foot force."
+   }
+  ],
+  "source": {
+   "title": "Proprioceptive Actuator Design in the MIT Cheetah: Impact Mitigation and High-Bandwidth Physical Interaction for Dynamic Legged Robots",
+   "authors": [
+    "Patrick M. Wensing",
+    "Albert Wang",
+    "Sangok Seok",
+    "David Otten",
+    "Jeffrey Lang",
+    "Sangbae Kim"
+   ],
+   "labs": [],
+   "url": "https://fab.cba.mit.edu/classes/865.18/motion/papers/mit-cheetah-actuator.pdf",
+   "kind": "Older work",
+   "published": "2017-06-01",
+   "older": true
+  }
+ },
+ "briefs": [
+  {
+   "title": "3D-printed flexure replaces elastomer in tactile fingertip",
+   "field": "mechanisms",
+   "body": "PrintTac replaces cast elastomers with one 3D-printed compliant flexure over a commercial magnetometer board, keeping cost under USD 35. Magnets attached to a stiff plate undergo shared 6-DoF motion, which three-axis sensors read as magnetic shifts. Units assemble in five minutes without individual recalibration and accept swap-in tips. A force model trained on one build transfers to other printed copies with minimal error, though the abstract gives no numeric accuracy figure.",
+   "look": "Check the flexure geometry, possible filament creep or hysteresis over repeated loads, and the missing force error values before trusting claims of zero recalibration.",
+   "url": "https://arxiv.org/abs/2612.39576",
+   "from": "arXiv"
+  },
+  {
+   "title": "Reduced inverse dynamics speeds quadruped whole-body MPC",
+   "field": "control",
+   "body": "This controller optimizes quadruped motion, contact forces, and footholds using full rigid-body dynamics in an SQP solver. A reduced formulation eliminates unactuated torso accelerations, keeping joint inertial coupling intact while enforcing nonlinear actuator torque bounds. Across 448 frozen tests under a 12 ms budget, it hits target tolerances in 100% of stance, trot, and takeoff tests and 81-89% during flight or landing, matching acados acceptance while reaching accepted iterates 1.4-2.2x faster.",
+   "look": "Inspect how the reduced formulation removes base accelerations and note that the rough-terrain comparisons are in simulation rather than on physical hardware.",
+   "url": "https://arxiv.org/abs/2612.38079",
+   "from": "arXiv"
+  },
+  {
+   "title": "Cross-sensor checks catch single frozen UR5 streams",
+   "field": "perception",
+   "body": "This estimator handles stale readings, like a frozen camera, by keeping history and comparing joint angles inferred across sensors over time. Those mismatches steer two attention reads and a residual correction before decoding. In 24 single-sensor fault replays per UR5 dataset, per-coordinate end-effector MAE fell 70.7% on Berkeley recordings and 75.8% in simulation versus α-MDF. Adding cross-sensor comparisons cut simulated position error 38.4%, yet performance trailed α-MDF on all three simultaneously frozen Berkeley pairs.",
+   "look": "Look at how offline fault injection compares with real sensor glitches and why consensus fails once two streams freeze together.",
+   "url": "https://arxiv.org/abs/2612.40398",
+   "from": "arXiv"
+  },
+  {
+   "title": "Sim-only visual-force policy seats terminals and recovers",
+   "field": "simulation",
+   "body": "Pushing an occluded crimped terminal inside its housing can bend the cable when blocked. LATCH trains a policy using images and summed axial jaw force purely on 3,424 simulated demos built with measured latching force profiles. A scripted teacher executes recoveries after induced faults; fault-causing actions are excluded from supervision while histories remain. The policy hit 95.4% in simulation and 19 of 20 real trials, and recovery demos raised predefined-failure recovery from 1/15 to 15/15 physically.",
+   "look": "Examine how measured latching force profiles enter simulation and question whether 20 physical trials and 15 predefined faults capture real assembly variation.",
+   "url": "https://arxiv.org/abs/2612.38887",
+   "from": "arXiv"
+  }
+ ],
+ "essay": {
+  "title": "The woman who billed the crown",
+  "deck": "Behind Jeanne Baret's disguise sits a stranger trail of French paperwork and cash",
+  "paragraphs": [
+   "A payment of two hundred livres left the French royal treasury every year for a village in the Dordogne. The ledger listed the money under the fund for invalid servicemen. The recipient was a woman living in quiet retirement who had never carried a musket.",
+   "Her name was Jeanne Baret. History usually remembers her as the brave woman who disguised herself as a man to sail round the world with Louis Antoine de Bougainville's expedition. The real trail she left behind is stranger than a naval adventure. It is a paper trail of legal filings, backdated wills, abandoned children, and shrewd claims on state money.",
+   "She entered the paper record by walking thirty kilometres through Burgundy. Born in 1740 to a likely illiterate day labourer, she lost her mother and two stepmothers during childhood and vanished from official registers. By August 1764 she could sign her own name. Five months pregnant, she arrived in town alongside two wealthy witnesses who had also travelled far. She filed a formal declaration of pregnancy and refused to name the father.",
+   "Both Baret and her employer used institutional abandonment to clear their paths. Philibert Commerson, a botanist, had already left his own legitimate son, Archambault, with a relative in Toulon-sur-Arroux after his wife died in 1762, never seeing the boy again. Two weeks after Baret filed her pregnancy paper, Commerson recorded the official start of her service as his housekeeper. When Baret gave birth in Paris under an alias in December 1764, she surrendered her infant son to the Paris Foundlings Hospital, where the child died three months later. A second son born in May 1766 vanished from the records just as quietly.",
+   "Crates of scientific gear filled the hold of the Étoile in late 1766, so Captain François Chenard de la Giraudais surrendered his own large cabin to Commerson and his assistant. That extra space saved Baret from discovery. Posing as a valet and a stranger to Commerson to shield him from legal blame, she gained access to the captain's private toilet and avoided the crew's communal head. Before setting sail, Commerson drew up a will leaving his housekeeper six hundred livres, back wages, and their domestic furniture.",
+   "In Rio de Janeiro, while the ship's chaplain was murdered on shore and Commerson stayed on board with a leg ulcer, Baret helped collect specimens of a flowering vine that Commerson named Bougainvillea. In the Strait of Magellan, she hauled plant specimens and heavy stones across Patagonian ground while Commerson limped behind. He called her his beast of burden. She carried the physical weight of the expedition's field work while preserving her disguise under loose clothing.",
+   "The ship's officers could not even agree on when her secret came out. Bougainville wrote in his journal that her sex was exposed on Tahiti in April 1768, though he recorded the entry weeks after the event. Other shipboard logs placed the unmasking on New Ireland in mid-July. The ship's surgeon, François Vivès, wrote a bitter memoir after the voyage claiming that Baret told the captain she was a eunuch. Vivès also alleged that servants ambushed and inspected Baret to examine her body. Captain La Giraudais left no surviving log to resolve the contradictions.",
+   "Short on provisions, Bougainville offloaded Commerson and Baret on Mauritius in late 1768, handing them over to Governor Pierre Poivre and ridding his frigate of an illegal woman. On the island, Commerson's health broke down and his finances collapsed until his death in February 1773. Before he died, he tried to honour Baret by naming a Madagascar shrub Baretia bonafidia, matching her old Paris alias. The description reached Paris too late, and another botanist had already published the genus under a different name.",
+   "Botanical archives preserved Commerson while erasing Baret. Over seventy plant species carry Commerson's name today, while Baret received only a handful. A herbarium specimen at the New York Botanical Garden still bears Commerson's name on its label, even though modern botanists believe Baret gathered the plant herself.",
+   "Baret proved far more resilient on paper than her employer. By 1770 she had acquired property in Port Louis, where she ran a tavern and paid a fifty-livre fine in 1773 for serving alcohol on Sundays. In May 1774 she married Jean Dubernat, a French Army officer, bringing a small fortune to the union. They returned to France around 1775, completing her circumnavigation without a single clerk recording the date of her arrival. In 1776 she petitioned the Attorney General directly to collect Commerson's legacy and settled in Saint-Aulaye. By 1785 she persuaded the crown to grant her a royal pension from the military invalid fund."
+  ],
+  "craft": {
+   "name": "Open on a thing",
+   "week": 1,
+   "note": "This essay opens on an official money transfer before introducing the heroine, forcing the reader to encounter administrative evidence before knowing whose life it documents. Physical obstructions like crates and parchment logs take center stage to drive the narrative forward.",
+   "spots": [
+    {
+     "quote": "A payment of two hundred livres left the French royal treasury every year for a village in the Dordogne.",
+     "note": "Starting with a financial transaction establishes a concrete paper trail before any character steps into view."
+    },
+    {
+     "quote": "Crates of scientific gear filled the hold of the Étoile in late 1766, so Captain François Chenard de la Giraudais surrendered his own large cabin to Commerson and his assistant.",
+     "note": "Leading with the physical bulk of the equipment anchors a high-seas disguise in a problem of storage space and floor plan."
+    },
+    {
+     "quote": "Captain La Giraudais left no surviving log to resolve the contradictions.",
+     "note": "The paragraph closes on missing parchment to emphasize that naval romance vanishes where administrative records end."
+    }
+   ]
+  },
+  "words": [
+   {
+    "word": "alias",
+    "sense": "an assumed name used to hide an identity",
+    "line": "He signed the ledger under an alias, though his handwriting gave him away immediately."
+   },
+   {
+    "word": "invalid",
+    "sense": "relating to military disability or worn-out service",
+    "line": "The department maintained a tiny reserve fund for its invalid inspectors."
+   },
+   {
+    "word": "legacy",
+    "sense": "property or money left to someone in a will",
+    "line": "She spent months negotiating her rights to her predecessor's legacy."
+   },
+   {
+    "word": "resilient",
+    "sense": "able to endure or recover quickly from difficult conditions",
+    "line": "The cast-iron valve proved far more resilient than the rest of the engine block."
+   }
+  ],
+  "exercise": "Select a recent piece of technical work, such as a lab test, a software patch, or an equipment repair. Do not name yourself or the project in the opening sentence. Start instead with a physical object or document that marked the event, such as a burnt circuit board, a modified log file, or an unpaid purchase order. Let that object perform an action in your first sentence. Describe what happened around that thing using plain words, active verbs, and concrete nouns. Keep your personal role hidden until the second half of the paragraph, and end on a quiet physical fact about the outcome.",
+  "stage": "Clarity",
+  "sources": [
+   {
+    "title": "Jeanne Baret, Wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Jeanne_Baret"
+   },
+   {
+    "title": "Louis Antoine de Bougainville, Wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Louis_Antoine_de_Bougainville"
+   }
+  ],
+  "figure": {
+   "src": "essay.webp",
+   "alt": "Louis Antoine de Bougainville",
+   "caption": "Louis Antoine de Bougainville.",
+   "credit": "Joseph Ducreux, Public domain",
+   "after": 2
+  }
+ },
+ "made_by": "gemini-3.5-flash-lite, gemini-4-hydrogen, gemini-helium, gemini-3.6-flash"
+}
