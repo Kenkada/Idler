@@ -47,6 +47,7 @@ def shape(d, figs):
                 if len(r) != len(b["series"]) + 1 or not all(v is None or (isinstance(v, (int, float)) and v >= 0) for v in r[1:]): return f'bars "{b["title"]}": each row needs a label and {len(b["series"])} positive numbers'
         if t == "flow" and not (3 <= len(b["nodes"]) <= 5 and all(isinstance(n, list) and len(n) >= 2 for n in b["nodes"])): return "a flow needs three to five nodes, each [id, name, what it does]"
         if t == "flow" and b.get("back") and not {b["back"].get("from"), b["back"].get("to")} <= {n[0] for n in b["nodes"]}: return "flow back arrow points at a node that is not there"
+        if t == "eq" and (re.search(r"\\q?quad", b["tex"]) or len(re.sub(r"\\[a-zA-Z]+|[{}_^\s]", "", max(b["tex"].split("\\\\"), key=len))) > 45): return f'equation "{b["tex"][:50]}" is too wide for a phone; one relation per eq block'
         if t == "eq" and any(not isinstance(x, list) or len(x) != 2 for x in b.get("legend") or []): return "each legend entry is [symbol, meaning]"
     if sum(b["t"] == "attempt" for _, b in blocks) != 1: return "exactly one attempt block is needed"
     if next(w for w, b in blocks if b["t"] == "attempt") != "attempt": return "the attempt block belongs in the attempt section"
@@ -178,7 +179,7 @@ def report(c, llm, folder):
     notes["own_calculations"] = good
     sample = json.loads((ROOT / "issues/2026-12-27.json").read_text())["report"]; sample = {k: sample[k] for k in ("title", "deck", "lead", "sections", "recall")}
     for s in sample["sections"]: s["blocks"] = [b for b in s["blocks"] if b["t"] != "video"]
-    sysm = fill("report", reader=CFG["reader"], models="\n".join(f'{k}: {m["title"]}. Teaches {m["teaches"]}.' for k, m in MODELS.items()), figures=listing, example=sample)
+    sysm = fill("report", reader=CFG["reader"], models="\n".join(f'{k}: {m["title"]}. Teaches {m["teaches"]}. The reader can change only: {"; ".join(m["controls"])}.' for k, m in MODELS.items()), figures=listing, example=sample)
     years = " ".join(re.findall(r"\b(?:19|20)\d\d\b", p["refs"]))
     extra = f"{years} {c['date']} {' '.join(c['authors'])} {c['title']} {c['abstract']} {listing} {later}"
     if c.get("older"): sysm += f"""
@@ -196,9 +197,10 @@ THIS IS AN OLDER PAPER ({c['date'][:4]}). He reads it because the idea lasted, s
         d = checks.undash(d); hard, soft = faults(d, text, extra); log(f"  draft {turn + 1}: {words(d['sections'])} words, {len(hard)} hard faults, {len(soft)} soft")
         review = llm.ask("critic", fill("review", reader=CFG["reader"]), f"{whole}\n\nDRAFT\n{dump(d)}", lambda r: None if "score" in r else "score is required", .3)
         if review.get("verdict") == "reject" and turn == 0: raise ValueError("the reviewer rejected the paper")
+        stuck = turn >= 2 and best is not None and not hard and float(review.get("score") or 0) <= best[3]
         rank = float(review.get("score") or 0) - 2 * min(len(hard), 4) - .2 * len(soft); log(f"  reviewer: {review.get('score')}/10")
         if best is None or rank > best[0]: best = (rank, d, hard, float(review.get("score") or 0))
-        if (not hard and len(soft) < 3 and float(review["score"]) >= 8) or turn == 3: break
+        if (not hard and len(soft) < 3 and float(review["score"]) >= 8) or turn == 3 or stuck: break
         d = llm.ask("writer", sysm, f"{whole}\n\nYOUR DRAFT\n{dump(d)}\n\nREVIEWER'S FIXES\n{dump(review.get('fixes'))}\n\nFAULTS FOUND BY CODE (all must go)\n" + "\n".join((hard + soft)[:40]) + "\n\nReturn the whole corrected report as JSON. Keep what was good.", ok, .5)
     _, d, hard, score = best
     if hard: d = prune(d, text, extra); hard, _ = faults(d, text, extra); log(f"  pruned; {len(hard)} hard faults left")
@@ -255,8 +257,10 @@ def briefs(pool, llm):
         try: c["abstract"] = (c["abstract"] + " " + sources.article(c["url"]))[:3800]
         except Exception: pass
     by = {c["id"]: c for c in pool if len(c["abstract"]) > 350}; other = sum(c["from"] != "arXiv" for c in by.values()); log(f"  notes: {other} of {len(by)} items are from labs, journals or news")
+    news = {k for k, c in by.items() if c["id"].startswith("http")}
     def ok(d):
         b = d.get("briefs") or []
+        if len(news) >= 3 and not any(x.get("id") in news for x in b): return "at least one note must come from a lab, company or news item: " + ", ".join(sorted(news)[:12])
         if len(b) < 3: return "four briefs are needed"
         for x in b:
             c = by.get(x.get("id"))
@@ -274,7 +278,8 @@ def briefs(pool, llm):
 def essay(today, issues, llm, folder):
     plan = [l.split(" | ") for l in (ROOT / "plan/essays-2027.txt").read_text().splitlines() if l.strip()]; craft = json.loads((ROOT / "plan/craft.json").read_text())
     day = (today - dt.date(today.year, 1, 1)).days; week = 1 if today.year < 2027 else min(53, day // 7 + 1) if today.year == 2027 else 53
-    topic, titles = plan[200 if today.year < 2027 else day % len(plan)]; stage = next(s for s in craft["stages"] if s["weeks"][0] <= week <= s["weeks"][1]); tech = craft["weeks"][week - 1]
+    done = {i["essay"].get("topic") for i in issues if i.get("essay")}; at = 200 if today.year < 2027 else day % len(plan)
+    topic, titles = next((p for p in plan[at:] + plan[:at] if p[0] not in done), plan[at]); stage = next(s for s in craft["stages"] if s["weeks"][0] <= week <= s["weeks"][1]); tech = craft["weeks"][week - 1]
     log(f"essay: {topic} (week {week}, {tech.split(':')[0]})")
     src = sources.wiki([t.strip() for t in titles.split(";")], log)
     if not src: raise ValueError("no sources for the essay")
@@ -306,8 +311,9 @@ def essay(today, issues, llm, folder):
     for turn in range(4):
         d = checks.undash(d); h, s = bad(d); ed = llm.ask("critic", fill("edit", craft=tech), f"FACTS\n{dump(facts)}\n\nDRAFT\n{dump(d)}", lambda r: None if "score" in r else "score is required", .4)
         log(f"  draft {turn + 1}: editor {ed.get('score')}/10, {len(h)} hard faults, {len(s)} soft"); rank = float(ed.get("score") or 0) - 2 * min(4, len(h)) - .25 * len(s)
+        stuck = turn >= 2 and best is not None and not h and float(ed.get("score") or 0) <= best[3]
         if best is None or rank > best[0]: best = (rank, d, h, float(ed.get("score") or 0))
-        if (not h and len(s) < 2 and float(ed["score"]) >= 8) or turn == 3: break
+        if (not h and len(s) < 2 and float(ed["score"]) >= 8) or turn == 3 or stuck: break
         d = llm.ask("writer", sysm, f"FACTS YOU MAY USE\n{dump(facts)}\n\nYOUR DRAFT\n{dump(d)}\n\nEDITOR\n{dump(ed.get('fixes'))}\n\nFAULTS FOUND BY CODE (all must go)\n" + "\n".join((h + s)[:30]) + "\n\nReturn the whole essay again as JSON, rewritten where needed. Rewrite whole paragraphs; don't patch phrases.", ok, .8)
     _, d, h, score = best
     if score < 7: log(f"  best essay scored only {score}; it goes out, and the log says so")
@@ -317,7 +323,7 @@ def essay(today, issues, llm, folder):
         if h or n < lo * .75: raise ValueError(f"essay kept faults: {h[:3]}")
     d = {k: d[k] for k in ("title", "deck", "paragraphs", "craft", "words", "exercise")}
     d["craft"] = {"name": tech.split(":")[0], "week": week, "note": d["craft"].get("note", ""), "spots": [q for q in d["craft"].get("spots", []) if q.get("note") and any(q["quote"] in p for p in d["paragraphs"])]}
-    d["words"] = d["words"][:5]; d["stage"] = stage["name"]; d["sources"] = [{"title": s["title"] + ", Wikipedia", "url": s["url"]} for s in src]
+    d["topic"] = topic; d["words"] = d["words"][:5]; d["stage"] = stage["name"]; d["sources"] = [{"title": s["title"] + ", Wikipedia", "url": s["url"]} for s in src]
     for s in src:
         try:
             im = s["image"] and sources.wiki_image(s["image"])

@@ -33,7 +33,7 @@ Blocks:
  {"t":"figure","src":"F3","alt","caption","credit":"First author et al., Fig. 3"}   src must be a figure key listed below; tell him what to look at
  {"t":"bars","title","unit","note","series":[],"rows":[["label",1.0,2.0]],"credit":"Values from Table I"}   at most 3 series and 6 rows, positive numbers printed in the paper
  {"t":"flow","title","nodes":[["id","Name","what it does"]],"back":{"from","to","label"},"caption"}   3 to 5 nodes, only where order or feedback is the point; "back" is optional
- {"t":"model","id","ask"}   an interactive model from the list below; "ask" tells him what to try and what to notice
+ {"t":"model","id","ask"}   an interactive model from the list below; "ask" tells him what to try and what to notice, using only the controls listed for that model
  {"t":"attempt","prompt","hint"}   exactly one, in section "attempt": a problem he can try with what "before" taught, which the method then answers
 Never write a video block. Videos are added separately.
 

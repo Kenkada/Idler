@@ -130,7 +130,7 @@
      },
      {
       "t": "eq",
-      "tex": "\\xi = x + \\frac{\\dot{x}}{\\omega}, \\qquad \\omega = \\sqrt{g/z_c}, \\qquad \\dot{\\xi} = \\omega\\,\\xi",
+      "tex": "\\begin{gathered} \\xi = x + \\frac{\\dot{x}}{\\omega} \\\\[6pt] \\omega = \\sqrt{g/z_c} \\\\[6pt] \\dot{\\xi} = \\omega\\,\\xi \\end{gathered}",
       "legend": [
        [
         "x",

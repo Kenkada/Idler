@@ -47,7 +47,7 @@
      },
      {
       "t": "eq",
-      "tex": "J_{\\mathrm{ref}} = J_r N^2, \\qquad m_e = \\frac{m_b I + m_l I + r^2 m_b m_l}{m_b r^2 + I}, \\qquad \\Lambda = (J H^{-1} J^T)^{-1}",
+      "tex": "\\begin{gathered} J_{\\mathrm{ref}} = J_r N^2 \\\\[6pt] m_e = \\frac{m_b I + m_l I + r^2 m_b m_l}{m_b r^2 + I} \\\\[6pt] \\Lambda = (J H^{-1} J^T)^{-1} \\end{gathered}",
       "legend": [
        [
         "J_{\\mathrm{ref}}",
@@ -135,7 +135,7 @@
      {
       "t": "model",
       "id": "heat",
-      "ask": "Pulse the motor in short, high-torque bursts separated by cool-down gaps, mimicking stance and swing. Compare how much torque you can use briefly against the steady continuous limit."
+      "ask": "Set the torque to 3 times the rating and read how many seconds you have. A stance lasts under a tenth of a second, so what limits a running leg is the average heat over many steps."
      }
     ]
    },
@@ -192,7 +192,7 @@
      },
      {
       "t": "eq",
-      "tex": "\\Pi = I - \\Lambda \\Lambda_L^{-1}, \\qquad \\xi = \\det(\\Pi) \\in [0, 1], \\qquad \\xi_x = 1 - \\frac{x^T \\Lambda x}{x^T \\Lambda_L x}",
+      "tex": "\\begin{gathered} \\Pi = I - \\Lambda \\Lambda_L^{-1} \\\\[6pt] \\xi = \\det(\\Pi) \\in [0, 1] \\\\[6pt] \\xi_x = 1 - \\frac{x^T \\Lambda x}{x^T \\Lambda_L x} \\end{gathered}",
       "legend": [
        [
         "\\Pi",
@@ -550,6 +550,7 @@
    "caption": "William Buckland.",
    "credit": "Samuel Cousins, Public domain",
    "after": 2
-  }
+  },
+  "topic": "The man who ate the king's heart, and other collectors of oddities"
  }
 }
