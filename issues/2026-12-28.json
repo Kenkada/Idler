@@ -446,5 +446,110 @@
    "older": true
   }
  },
- "made_by": "gemini-3.5-flash-lite, gemini-4-hydrogen, gemini-helium, gemini-3.6-flash"
+ "made_by": "gemini-3.5-flash-lite, gemini-4-hydrogen, gemini-helium",
+ "briefs": [
+  {
+   "title": "Waterjet Torsion Spring for a Series Elastic Actuator",
+   "field": "mechanisms",
+   "body": "Engineers built a torsion spring for a rehabilitation exoskeleton by waterjet-cutting chromium-vanadium steel into a symmetrical planar serpentine shape. Mounted between a harmonic drive actuator and the load with coaxial encoders measuring deflection, the spring turns twist into torque feedback. Bench tests confirmed symmetric bidirectional behavior with a torsional stiffness of 138.65 N·m/rad. Using a backstepping controller with a modified super-twisting algorithm, the embedded system tracked hip gait trajectories with a root-mean-square error of 0.0316 radians.",
+   "look": "Check how the serpentine geometry balances bidirectional symmetry against stress in the finite element results, and inspect how the coaxial encoders mount to the harmonic drive.",
+   "url": "https://europepmc.org/article/PMC/PMC13861608",
+   "from": "Sensors (Basel, Switzerland)"
+  },
+  {
+   "title": "Underactuated Gripper Sized From Fruit Twist Tests",
+   "field": "field",
+   "body": "To mechanize papaya picking without bruising soft fruit, researchers scanned fruit geometry and built a twist-and-break rig to measure picking forces. They then designed a single-motor underactuated end effector that conforms to the fruit and twists it free using the measured 1.29 N·m mean detachment torque as a design target. In orchard trials across varieties and maturity stages, the gripper reached a 90% harvesting success rate, though fingertip contact still bruised some peel and pulp.",
+   "look": "Look at the linkage geometry of the underactuated fingers and whether the fingertip contact interface explains the remaining peel and pulp bruising.",
+   "url": "https://europepmc.org/article/PMC/PMC13870104",
+   "from": "Frontiers in plant science"
+  },
+  {
+   "title": "Shaping Arm Trajectories to Exceed Static Payload Ratings",
+   "field": "control",
+   "body": "Static payload ratings ignore how joint coordination, velocity scheduling, and posture sequencing redistribute dynamic torque demands across a robot arm over time. Using conditional flow matching, researchers trained a generator that outputs dynamically feasible joint-space trajectories tailored to a requested payload in a single shot. Evaluated on multiple collaborative arms, the planner shapes motion geometry to raise mean executable payload on physical hardware by 21.0% at an average inference latency of 10.63 milliseconds.",
+   "look": "Check how much of the payload gain comes from slowing peak accelerations versus choosing stronger joint postures, and whether motor thermal limits are enforced.",
+   "url": "https://arxiv.org/abs/2612.33783",
+   "from": "arXiv"
+  },
+  {
+   "title": "Certified Motions to Fix Humanoid Simulator Models",
+   "field": "simulation",
+   "body": "Manufacturer computer-aided design models miss real joint flexibility and load-dependent friction, creating gaps when transferring simulated humanoid policies to hardware. Researchers reversed standard system identification by setting accuracy and parameter-coupling bounds upfront, then computing the shortest collision-free motions meeting those certificates. On a full-size humanoid, this model cut arm torque prediction error by a factor of four versus the baseline design model, while imitation policies trained on it kept joint angle error growth within 0.2 degrees.",
+   "look": "Look at how the parameter-coupling bounds prevent ill-conditioned inertia estimates, and how much torque error drops from joint flexibility versus load-dependent friction.",
+   "url": "https://arxiv.org/abs/2612.33252",
+   "from": "arXiv"
+  }
+ ],
+ "essay": {
+  "title": "The showman who followed the evidence",
+  "deck": "How William Buckland's unguarded appetite for mess powered serious geological discovery",
+  "paragraphs": [
+   "A piece of King Louis XIV's mummified heart appeared at a dinner at Nuneham House, and a guest swallowed it. Some accounts say he ate the royal relic by accident, though sceptics doubt the anecdote is true at all.",
+   "Whether the tale is fact or gossip, it stuck to William Buckland because his documented habits invited it. He packed his house with specimens both living and dead, and declared he wanted to taste at least one individual from every animal species. In his indoor lectures, he imitated the physical movements of the dinosaurs he was describing to bring his presentations to life. A man who turns his home into a larder of rare beasts and acts out extinct reptiles in class leaves people ready to believe almost anything about his dinner.",
+   "Charles Darwin was among those who recoiled. In his autobiography, Darwin wrote privately that Buckland seemed coarse and acted like a buffoon, driven more by a craving for notoriety than by a love of science. It is easy to understand why a careful naturalist felt suspicious. Serious inquiry usually looks quiet and measured, while loud performance looks like vanity. When a lecturer mimics dinosaurs and promises to eat his way through the animal kingdom, polite observers tend to assume the theatre has crowded out the science.",
+   "In 1836, however, Buckland did something that sits awkwardly beside Darwin's portrait. Back in 1823, he had published a best-seller arguing that the mud inside Kirkdale Cave came from Noah's flood. The book was a hit. Reversing it meant admitting in print that his famous claim about the biblical flood could not be confirmed by geological evidence. Yet in 1836 he gave up that argument and went on to champion Louis Agassiz's ice-age glaciation theory instead. Most writers cling to a popular book long after the cracks appear, especially if they crave public notice. Buckland let his best-selling argument collapse when the evidence failed to support it.",
+   "Kirkdale Cave itself shows how far his curiosity reached beyond showmanship. To test whether the cave had been a prehistoric hyena den, Buckland had a young spotted hyena named Billy shipped from Africa so he could observe how the animal ate and defecated. Nobody ships a live predator from Africa merely to amuse dinner guests. You bring Billy over because a theory about a prehistoric hyena den needs a living animal to test it against. If settling the cave's history meant watching how a hyena fed and relieved itself, Buckland chose the mess over guessing from afar.",
+   "The same directness took over his kitchen when fossil tracks turned up in sandstone. Buckland suspected the marks belonged to a tortoise, so his wife Mary spread paste across their kitchen table while he fetched their pet tortoise. They compared its fresh footprints with the impressions in stone and confirmed that the tortoise prints matched the fossil marks. Instead of leaving an intuition on paper, the pair turned an ordinary household surface into a test bench and let the living reptile settle the question.",
+   "Nor did squeamishness stop Buckland when fossil hunter Mary Anning made a puzzling find at Lyme Regis. Anning noticed stony objects inside ichthyosaur abdomens. Buckland built on her observations in 1829, arguing that the stones were fossilised faeces and coining the word \"coprolite\" for them. Where polite observers might recoil from excrement, even in fossil form, Buckland saw physical evidence worth naming and studying. He later owned a table inlaid with dinosaur coprolites, and the original tabletop is now on display at the museum in Lyme Regis.",
+   "A table inlaid with fossilised dung looks like pure provocation, and Darwin had reason to think Buckland enjoyed a spectacle. Yet Darwin missed what tied the theatre and the fieldwork together. Fastidious naturalists keep their hands clean and guard their dignity in print. They hesitate to handle anything foul, and they dislike risking embarrassment when a bold guess goes wrong. Buckland's unguarded coarseness was the exact quality that pushed him past those polite boundaries. An eccentric willing to make a mess, and to be proved wrong in public, can be a surer engine of discovery than decorum.",
+   "Buckland's life resisted neatness, and so did his burial. When gravediggers tried to excavate his reserved plot after his death in 1856, they struck an outcrop of solid Jurassic limestone just beneath the surface. They had to blast it open with explosives."
+  ],
+  "craft": {
+   "name": "Open on a thing",
+   "week": 1,
+   "note": "The essay begins with an unnerving object at a dinner party and withholds both Buckland's name and the main argument until the evidence earns them. By opening on a physical act rather than a biography, the reader weighs Darwin's contempt against messy experiments before reaching the claim in the eighth paragraph.",
+   "spots": [
+    {
+     "quote": "A piece of King Louis XIV's mummified heart appeared at a dinner at Nuneham House, and a guest swallowed it.",
+     "note": "Putting the relic first drops the reader straight into the strangeness of the scene before any qualification arrives. Leading with Buckland's birth date or career would turn a vivid opening into dry summary."
+    },
+    {
+     "quote": "Buckland let his best-selling argument collapse when the evidence failed to support it.",
+     "note": "Treating an argument as something physical that can collapse turns an abstract change of mind into an event you can picture. Writing that he revised his published opinion would lose that weight."
+    },
+    {
+     "quote": "They had to blast it open with explosives.",
+     "note": "Ending on a short, concrete action lets the final scene stand without spelling out a moral. Adding a closing line about how fitting this was for a geologist would flatten the image."
+    }
+   ]
+  },
+  "words": [
+   {
+    "word": "anecdote",
+    "sense": "a short, striking story passed round about a person, often unverified",
+    "line": "Every workshop keeps an anecdote about a prototype that caught fire during an inspection."
+   },
+   {
+    "word": "notoriety",
+    "sense": "fame earned for shocking, loud or foolish behaviour",
+    "line": "The bridge gained instant notoriety when its pedestrian deck began to sway on opening day."
+   },
+   {
+    "word": "fastidious",
+    "sense": "overly fussy about cleanliness, neatness or fine manners",
+    "line": "He was too fastidious to grease a bearing with his bare hands, so his rigs always ran dry."
+   },
+   {
+    "word": "decorum",
+    "sense": "polite, restrained behaviour expected in respectable company",
+    "line": "She broke with laboratory decorum by cheering loudly when the concrete beam finally snapped."
+   }
+  ],
+  "exercise": "Think of a moment in a lab, workshop, or design project when a physical object behaved badly and forced you to rethink your work. Open on that object in the middle of the act. In your first sentence, show what the bolt, sample, or circuit board did before you name the course, the date, or your own mistake. Stay with the physical mess for two paragraphs, using concrete nouns and active verbs, and keep one idea to each sentence. Hold back what the event taught you about your design until the final third of the piece. Finish on a single detail left on the bench instead of summing up the lesson. Write about 150 words, and cut any opening sentence that announces your topic before the object moves.",
+  "stage": "Clarity",
+  "sources": [
+   {
+    "title": "William Buckland, Wikipedia",
+    "url": "https://en.wikipedia.org/wiki/William_Buckland"
+   }
+  ],
+  "figure": {
+   "src": "essay.webp",
+   "alt": "A portrait from the Welsh Portrait Collection at the National Library of Wales. Depicted person: William Buckland – English clergyman, geologist and palaeontologist (1784-1856)",
+   "caption": "William Buckland.",
+   "credit": "Samuel Cousins, Public domain",
+   "after": 2
+  }
+ }
 }
