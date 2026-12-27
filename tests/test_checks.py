@@ -31,6 +31,14 @@ class Checks(unittest.TestCase):
     def test_plan_covers_the_year(self):
         rows = [l.split(" | ") for l in (ROOT / "plan/essays-2027.txt").read_text().splitlines()]
         self.assertEqual(len(rows), 365); self.assertTrue(all(len(r) == 2 for r in rows)); c = json.loads((ROOT / "plan/craft.json").read_text()); self.assertEqual(len(c["weeks"]), 53)
+    def test_new_and_older_alternate(self):
+        import datetime as dt
+        days = [dt.date(2027, 1, 1) + dt.timedelta(d) for d in range(364)]; old = [d for d in days if run.proven(d)]
+        self.assertTrue(190 < len(old) < 215); self.assertTrue(all(run.proven(d) for d in days if d.weekday() == 6))
+        for w in range(6): self.assertEqual(sum(run.proven(d) for d in days if d.weekday() == w), 26)
+    def test_shelf_is_well_formed(self):
+        for r in json.loads((ROOT / "plan/classics.json").read_text()):
+            self.assertTrue(r["why"] and set(r["fields"]) <= set(run.FIELDS)); self.assertTrue(r["id"].startswith("arxiv:") or all(r.get(k) for k in ("title", "authors", "date")))
     def test_busy_model_falls_through(self):
         import io, urllib.error
         cfg = {"models": {"writer": ["a:one", "a:two"]}, "providers": {"a": {"base": "", "key": "X", "gap": 0}}}

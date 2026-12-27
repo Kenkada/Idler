@@ -1,6 +1,7 @@
 {
  "reader": "A pre-final year mechanical engineering student in India who builds robot arms and actuators. Knows statics, dynamics, strength of materials, heat transfer, basic control and CAD. Has driven servo, DC, BLDC and stepper motors. Has used vision libraries without studying the mathematics, and has not used ROS 2 or MuJoCo in real work. Wants depth, the reasoning behind choices, and criticism of weak claims. Dislikes hype.",
  "start": "2027-01-01",
+ "proven_days": "Sundays, and every second day otherwise. Set engine/run.py proven() to change it.",
  "timezone": "Asia/Kolkata",
  "models": {
   "writer": ["gemini:gemini-helium", "gemini:gemini-4-hydrogen", "gemini:gemini-3.8-flash", "gemini:gemini-3.6-flash", "openrouter:meta/muse-ember-1.1:free", "openrouter:z-ai/glm-5.3:free", "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free"],

@@ -84,6 +84,47 @@ def prune(d, text, extra):
     return d
 
 
+def proven(today): return today.weekday() == 6 or today.toordinal() % 2 == 0   # weekday fields swap between new and older work each week
+
+
+def reusable(c): return bool(c.get("licence")) and "ND" not in c["licence"][0]
+
+
+def shelf(field, seen):
+    """Older work chosen by hand, not yet covered."""
+    rows = [r for r in json.loads((ROOT / "plan/classics.json").read_text()) if field in r["fields"]]; why = {r["id"]: r["why"] for r in rows}
+    out = [{**r, "abstract": r["why"], "url": r["id"][4:], "from": "the shelf", "kind": "Older work", "note": ""} for r in rows if r["id"].startswith("pdf:")]
+    try: out += sources.arxiv_ids([r["id"][6:] for r in rows if r["id"].startswith("arxiv:")])
+    except Exception as e: log(f"  shelf: {e}")
+    for c in out: c["shelf"] = why[c["id"]]
+    return [c for c in out if c["url"] not in seen]
+
+
+def older(field, today, issues, llm):
+    """Papers at least two years old that others kept using, plus the hand-picked shelf."""
+    f = CFG["fields"][field]; seen = {i.get("report", {}).get("source", {}).get("url") for i in issues}; until = (today - dt.timedelta(days=730)).isoformat(); picks = shelf(field, seen); log(f"  shelf: {len(picks)} waiting"); found = []
+    for name, call in (("arXiv, older", lambda: sources.arxiv(f["arxiv"], "2010-01-01", until, 100, "relevance")), ("Europe PMC, most cited", lambda: sources.epmc(f["epmc"], "2005-01-01", 30, until, True))):
+        try: got = call(); found += got; log(f"  {name}: {len(got)} papers")
+        except Exception as e: log(f"  {name} failed: {e}")
+    found = [c for c in found if c["url"] not in seen and c["id"] not in {p["id"] for p in picks}]
+    try: sources.citations(found + picks)
+    except Exception as e: log(f"  citation counts unavailable: {e}")
+    rate = lambda c: (c.get("cited") or 0) / max(1, (today - dt.date.fromisoformat(c["date"])).days / 365)
+    found = sorted([c for c in found if (c.get("cited") or 0) >= 30], key=rate, reverse=True)[:10]; pool = picks[:8] + found
+    if not pool: return []
+    recent = "; ".join(i["report"]["title"] for i in issues[-20:] if i.get("report")) or "none"
+    pick = llm.ask("clerk", fill("pick", reader=CFG["reader"], field=f["brief"], recent=recent) + "\n\nTonight is for older work that has lasted. Judge how much the idea is still used, and how much a young engineer loses by not knowing it. Fame alone is not enough.",
+                   "\n\n".join(f"id: {c['id']}\n{c['title']} ({c['date'][:4]}, cited {c.get('cited', 'unknown')} times)\n{c.get('shelf', '')} {c['abstract'][:1200]}" for c in pool), lambda d: None if any(r.get("id") in {c["id"] for c in pool} for r in d.get("ranking", [])) else "no id from the list", .2)
+    by = {c["id"]: c for c in pool}; out = [by[r["id"]] for r in pick["ranking"] if r.get("id") in by]; out += [c for c in pool if c not in out]
+    for c in out[:4]:
+        c["older"] = True
+        if "licence" not in c and c["id"].startswith("arxiv:"):
+            try: c["licence"] = sources.licence(sources.get(c["url"])); time.sleep(3)
+            except Exception: c["licence"] = None
+        c["kind"] = "Peer reviewed" if c["kind"].startswith("Peer") else "Older work"
+    return out[:4]
+
+
 def candidates(field, today, issues, llm):
     f = CFG["fields"][field]; seen = {i.get("report", {}).get("source", {}).get("url") for i in issues}; out = []
     span = 400 if field == "foundations" else 45
@@ -102,7 +143,7 @@ def candidates(field, today, issues, llm):
         if "licence" not in c:
             try: c["licence"] = sources.licence(sources.get(c["url"])); time.sleep(3)
             except Exception as e: log(f"  licence check {c['id']}: {e}"); continue
-        if c["licence"] and "ND" not in c["licence"][0]: open_ones.append(c)
+        if reusable(c): open_ones.append(c)
         if len(open_ones) == 14: break
     log(f"  {len(open_ones)} with a licence that allows reuse")
     if not open_ones: return [], out
@@ -116,11 +157,16 @@ def report(c, llm, folder):
     log(f"reading: {c['title']}")
     p = paper.load(c); text = p["text"]
     if len(text.split()) < 2200: raise ValueError("too short to teach from")
-    text = text[:170_000]; figs = {f["key"]: f for f in p["figures"] if f["caption"]}
-    if len(figs) < 2: raise ValueError("fewer than two usable figures")
+    text = text[:170_000]; figs = {f["key"]: f for f in p["figures"] if f["caption"]} if reusable(c) else {}
+    if len(figs) < 2 and not c.get("older"): raise ValueError("fewer than two usable figures")
+    after = []
+    if c.get("older"):
+        try: after = sources.later_work(c)
+        except Exception as e: log(f"  later work unavailable: {e}")
     first = c["authors"][0].split()[-1] if c["authors"] else "Authors"
-    listing = "\n".join(f'{k}: {f["label"]}. {f["caption"][:350]}' for k, f in figs.items())
-    whole = f"TITLE: {c['title']}\nAUTHORS: {', '.join(c['authors'][:8])}\nSTATUS: {c['kind']}\nABSTRACT: {c['abstract']}\n\nFULL TEXT\n{text}\n\nFIGURES\n{listing}"
+    listing = "\n".join(f'{k}: {f["label"]}. {f["caption"][:350]}' for k, f in figs.items()) or "None may be reused. Explain with flow, bars, eq and model blocks, and set lead to null."
+    later = "\n".join(f"{x['title']} ({x['year']}, cited {x.get('citationCount')} times): {x['abstract'][:700]}" for x in after)
+    whole = f"TITLE: {c['title']}\nAUTHORS: {', '.join(c['authors'][:8])}\nSTATUS: {c['kind']}\nABSTRACT: {c['abstract']}\n\nFULL TEXT\n{text}\n\nFIGURES\n{listing}" + (f"\n\nLATER WORK THAT CITES IT\n{later}" if later else "")
     notes = llm.ask("critic", fill("dossier"), whole, lambda d: None if d.get("evidence") and d.get("idea") else "evidence and idea are required", .3)
     kept = [e for e in notes["evidence"] if checks.in_source(str(e.get("quote", "")), text)]
     log(f"  evidence: {len(kept)} of {len(notes['evidence'])} quotations found in the paper"); notes["evidence"] = kept
@@ -134,7 +180,15 @@ def report(c, llm, folder):
     for s in sample["sections"]: s["blocks"] = [b for b in s["blocks"] if b["t"] != "video"]
     sysm = fill("report", reader=CFG["reader"], models="\n".join(f'{k}: {m["title"]}. Teaches {m["teaches"]}.' for k, m in MODELS.items()), figures=listing, example=sample)
     years = " ".join(re.findall(r"\b(?:19|20)\d\d\b", p["refs"]))
-    extra = f"{years} {c['date']} {' '.join(c['authors'])} {c['title']} {c['abstract']} {listing}"
+    extra = f"{years} {c['date']} {' '.join(c['authors'])} {c['title']} {c['abstract']} {listing} {later}"
+    if c.get("older"): sysm += f"""
+
+THIS IS AN OLDER PAPER ({c['date'][:4]}). He reads it because the idea lasted, so write for that:
+- "aim": what people did before it and what that cost them. Say the year.
+- "new": what was new then. Then what became of it, using only the LATER WORK list below; if there is no list, say what the paper itself expected and stop there. Never supply history from memory.
+- "breaks": what the authors could not do with the parts, motors or computers they had, as well as what is wrong with the idea.
+- "build": the first item recreates the core result with something he could afford today.
+- Never call it seminal, classic or influential. Show why it is worth his evening."""
     ok = lambda d: shape(d, figs)
     d = llm.ask("writer", sysm, f"NOTES\n{dump(notes)}\n\n{whole}\n\nWrite the report. Credit figures as \"{first} et al., Fig. n\".", ok)
     best = None
@@ -157,8 +211,10 @@ def report(c, llm, folder):
         except Exception as e: log(f"  figure {b['src']}: {e}"); return False
     if d["lead"] and not place(d["lead"]): d["lead"] = None
     for s in d["sections"]: s["blocks"] = [b for b in s["blocks"] if place(b)]
-    if not any(used.values()): raise ValueError("no figure could be downloaded")
-    d["source"] = {"title": c["title"], "authors": c["authors"], "labs": [x for x in p["institutes"] if 3 < len(x) < 70 and "@" not in x][:3], "url": c["url"], "kind": c["kind"] + ("" if c["from"] == "arXiv" else f", {c['from']}"), "published": c["date"], "license": c["licence"][0], "license_url": c["licence"][1]}
+    if figs and not any(used.values()) and not c.get("older"): raise ValueError("no figure could be downloaded")
+    d["source"] = {"title": c["title"], "authors": c["authors"], "labs": [x for x in p["institutes"] if 3 < len(x) < 70 and "@" not in x][:3], "url": c["url"], "kind": c["kind"] + ("" if c["from"] in ("arXiv", "the shelf") else f", {c['from']}"), "published": c["date"]}
+    if reusable(c): d["source"] |= {"license": c["licence"][0], "license_url": c["licence"][1]}
+    if c.get("older"): d["source"] |= {"older": True} | ({"cited": c["cited"]} if c.get("cited") else {})
     videos(d, p, notes, llm); return d, score
 
 
@@ -272,7 +328,15 @@ def main():
     issues = [i for i in past() if i["date"] < d]; field = CFG["week"][today.weekday()]; llm = LLM(CFG, log); folder = ROOT / "media" / d; issue = {"date": d, "field": field, **{k: v for k, v in old.items() if v}}; scores = {}
     log(f"issue {d}, {field}; still to make: {', '.join(missing)}"); pool, health = [], {}
     if "report" in missing or "briefs" in missing:
-        ranked, pool = candidates(field, today, issues, llm)
+        old_first = "report" in missing and proven(today); ranked = []
+        if old_first:
+            log("tonight: older work that has lasted")
+            try: ranked = older(field, today, issues, llm)
+            except Exception as e: log(f"  older work failed: {e}")
+        if len(ranked) >= 2 and old_first:
+            try: pool = sources.arxiv(CFG["fields"][field]["arxiv"], (today - dt.timedelta(days=21)).isoformat())
+            except Exception as e: log(f"  new papers for the notes: {e}")
+        else: more, pool = candidates(field, today, issues, llm); ranked += more
         if "report" in missing:
             for c in ranked[:4]:
                 try: issue["report"], scores["report"] = report(c, llm, folder); issue.pop("skipped", None); break

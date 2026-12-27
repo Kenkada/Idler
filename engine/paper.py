@@ -9,7 +9,10 @@ Image.MAX_IMAGE_PIXELS = 80_000_000
 
 def load(c):
     kind, i = c["id"].split(":", 1)
-    return arxiv(i) if kind == "arxiv" else pmc(i)
+    if kind == "pdf": return pdf(i)
+    if kind == "pmc": return pmc(i)
+    try: return arxiv(i)
+    except Exception: return pdf(f"https://arxiv.org/pdf/{i}")   # older papers have no web version
 
 
 def table_text(t): return "\n".join(" | ".join(squash(c.get_text(" ")) for c in r.find_all(["td", "th"])) for r in t.find_all("tr"))
@@ -37,6 +40,17 @@ def arxiv(i):
     for x in art.select(".ltx_bibliography, nav, script, style"): x.decompose()
     text = re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n\n", art.get_text(" ")))
     return {"text": text, "figures": figs, "links": links, "institutes": inst, "refs": refs}
+
+
+def pdf(url):
+    """Text only. Used for older papers, whose figures are not free to reuse anyway."""
+    from pypdf import PdfReader
+    pages = [p.extract_text() or "" for p in PdfReader(io.BytesIO(get(url, timeout=120, binary=True))).pages[:130]]
+    text = "\n".join(pages); text = re.sub(r"(\w)-\n(\w)", r"\1\2", text); text = re.sub(r"[ \t]+", " ", text)
+    letters = sum(ch.isalpha() or ch.isspace() for ch in text) / max(1, len(text))
+    if len(text.split()) < 1500 or letters < .7: raise ValueError("the PDF has no usable text")
+    cut = max(text.rfind("\nReferences"), text.rfind("\nREFERENCES"), text.rfind("\nBibliography")); cut = cut if cut > len(text) * .5 else len(text)
+    return {"text": text[:cut], "figures": [], "links": [], "institutes": [], "refs": text[cut:]}
 
 
 def pmc(i):

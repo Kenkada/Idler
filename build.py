@@ -174,7 +174,7 @@ def gear(root, small=False):
 
 def source_line(s):
     a = s["authors"]; who = ", ".join(a[:4]) + (f" and {len(a)-4} others" if len(a) > 4 else ""); labs = f" ({', '.join(s['labs'])})" if s.get("labs") else ""
-    return f'From <a href="{esc(safe_url(s["url"]))}">{esc(s["title"])}</a>, by {esc(who)}{esc(labs)}, {nice(s["published"])}. {esc(s["kind"])}.'
+    return f'From <a href="{esc(safe_url(s["url"]))}">{esc(s["title"])}</a>, by {esc(who)}{esc(labs)}, {s["published"][:4] if s.get("older") else nice(s["published"])}. ' + (f'Older work, chosen because it has lasted{", cited " + format(s["cited"], ",") + " times" if s.get("cited") else ""}.' if s.get("older") else f'{esc(s["kind"])}.')
 
 
 def report_page(iss):

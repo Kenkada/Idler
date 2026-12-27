@@ -20,7 +20,8 @@ Free Gemini requests may be used by Google to improve its products. Only publish
 `.github/workflows/daily.yml` runs at about 02:47 and 05:17 in India. The second run only fills in what the first missed.
 
 1. `engine/sources.py` searches arXiv and Europe PMC for the day's field, and reads the news feeds in `config.json`.
-2. Only papers whose licence allows their figures to be reused go forward. A model ranks them.
+   Sundays and every second day go to **older work that has lasted**: the hand-picked shelf in `plan/classics.json`, plus papers over two years old ranked by citations per year. The weekday fields swap between new and older each week. Most older papers don't allow their figures to be copied, so those reports use drawn diagrams and models.
+2. On other days, only papers whose licence allows their figures to be reused go forward. A model ranks them.
 3. `engine/paper.py` reads the whole paper. One model takes notes, each backed by a quotation that code finds in the text.
 4. A writer drafts, a reviewer criticises, and `engine/checks.py` rejects numbers that are not in the paper, calculations that do not repeat, copied wording and stock phrases. Up to three rewrites.
 5. If a paper fails, the next one is tried. If all fail, the essay goes out alone and the page says so.
@@ -35,6 +36,7 @@ Free Gemini requests may be used by Google to improve its products. Only publish
 |---|---|
 | Fields by weekday, search terms, feeds, model order | `config.json` |
 | What the writer, reviewer and editor are told | `prompts/` |
+| The shelf of older work | `plan/classics.json` |
 | Essay subjects | `plan/essays-2027.txt`, line 1 is 1 January |
 | Interactive models | `site/js/models.js` and `plan/models.json` |
 | Look | `site/css/idler.css` |
