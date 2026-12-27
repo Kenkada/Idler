@@ -245,7 +245,7 @@ def main():
     issues = sorted((json.loads(p.read_text()) for p in (ROOT / "issues").glob("20*.json")), key=lambda i: i["date"], reverse=True)
     if not issues: sys.exit("no issues to build")
     found = {(m["tex"], True) for m in MODELS.values()}; collect(issues, found); render_tex(found)
-    shutil.rmtree(OUT, ignore_errors=True); shutil.copytree(ROOT / "site", OUT); shutil.copytree(ROOT / "media", OUT / "media")
+    shutil.rmtree(OUT, ignore_errors=True); shutil.copytree(ROOT / "site", OUT, ignore=shutil.ignore_patterns("katex.min.js")); shutil.copytree(ROOT / "media", OUT / "media")
     w = lambda p, s: ((OUT / p).parent.mkdir(parents=True, exist_ok=True), (OUT / p).write_text(s))
     w("index.html", home(issues[0])); w("issues.html", listing(issues))
     for i in issues:
