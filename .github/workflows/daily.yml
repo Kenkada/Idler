@@ -2,8 +2,9 @@ name: Daily issue
 
 on:
   schedule:
-    - cron: "17 21 * * *"   # 02:47 in India
-    - cron: "47 23 * * *"   # 05:17 in India, finishes anything the first run missed
+    - cron: "23 9 * * *"    # 14:53 in India: writes tomorrow's issue, just after the free quota resets and while America sleeps
+    - cron: "47 18 * * *"   # 00:17 in India: publishes it, and fills in anything that failed
+    - cron: "17 21 * * *"   # 02:47 in India: last attempt
   workflow_dispatch:
     inputs:
       date:
@@ -49,10 +50,12 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           ISSUE_DATE: ${{ inputs.date }}
+          CRON: ${{ github.event.schedule }}
           FORCE: ${{ inputs.force }}
         run: |
           args=()
           [ -n "$ISSUE_DATE" ] && args+=(--date "$ISSUE_DATE")
+          [ "$CRON" = "23 9 * * *" ] && args+=(--tomorrow)
           [ "$FORCE" = "true" ] && args+=(--force)
           python -m engine.run "${args[@]}"
       - name: Save it to the repository

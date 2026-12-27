@@ -31,6 +31,11 @@ class Checks(unittest.TestCase):
     def test_plan_covers_the_year(self):
         rows = [l.split(" | ") for l in (ROOT / "plan/essays-2027.txt").read_text().splitlines()]
         self.assertEqual(len(rows), 365); self.assertTrue(all(len(r) == 2 for r in rows)); c = json.loads((ROOT / "plan/craft.json").read_text()); self.assertEqual(len(c["weeks"]), 53)
+    def test_dense_writing_is_caught(self):
+        self.assertTrue(checks.dense([{"t": "p", "text": "Values were 11, 12, 13, 14, 15, 16 and 17 N."}])); self.assertTrue(checks.dense([{"t": "p", "text": "word " * 130}])); self.assertFalse(checks.dense([{"t": "p", "text": "It fell from 36 mm to 15 mm."}]))
+        self.assertTrue(checks.crowded(["In 1740 and 1762 and 1764 and 1766 and 1768 things happened."]))
+    def test_quote_survives_bad_pdf_spacing(self):
+        self.assertTrue(checks.in_source("the efficient spring stores energy", "the e\ufb03cientspring stores ener gy"))
     def test_new_and_older_alternate(self):
         import datetime as dt
         days = [dt.date(2027, 1, 1) + dt.timedelta(d) for d in range(364)]; old = [d for d in days if run.proven(d)]

@@ -76,7 +76,7 @@
       "t": "note",
       "own": true,
       "title": "Why a tiny rotor behind big gears hits harder",
-      "text": "HUBO Plus uses a bare motor rotor of $3.33 \\times 10^{-6}\\text{ kg m}^2$, which is 90.9 times smaller than the MIT Cheetah's custom rotor ($3.0279 \\times 10^{-4}\\text{ kg m}^2$). Put Cheetah behind a 5.8:1 gearbox and HUBO behind 160:1, and reflected inertia flips completely: $0.0102\\text{ kg m}^2$ versus $0.0852\\text{ kg m}^2$, making HUBO 8.37 times stiffer to spin back at the joint. Plugging both into the 1-DoF leg model ($m_b = 32\\text{ kg}$, $m_l = 3\\text{ kg}$, $r = 0.1\\text{ m}$, $k_i = 10^6\\text{ N/m}$) raises effective impact mass from 3.99 kg to 9.73 kg. On a 1 m/s drop, the passive dynamic term $\\dot{y}_{b,0}\\sqrt{k_i m_e}$ climbs from 1997 N to 3119 N.",
+      "text": "HUBO Plus uses a bare motor rotor of $3.33 \\times 10^{-6}\\text{ kg m}^2$, which is 90.9 times smaller than the MIT Cheetah's custom rotor ($3.0279 \\times 10^{-4}\\text{ kg m}^2$). Put Cheetah behind a 5.8:1 gearbox and HUBO behind 160:1, and reflected inertia flips completely: $0.0102\\text{ kg m}^2$ versus $0.0852\\text{ kg m}^2$, making HUBO 8.37 times harder to accelerate from the joint side. Plugging both into the 1-DoF leg model ($m_b = 32\\text{ kg}$, $m_l = 3\\text{ kg}$, $r = 0.1\\text{ m}$, $k_i = 10^6\\text{ N/m}$) raises effective impact mass from 3.99 kg to 9.73 kg. On a 1 m/s drop, the passive dynamic term $\\dot{y}_{b,0}\\sqrt{k_i m_e}$ climbs from 1997 N to 3119 N.",
       "calc": [
        {
         "expr": "3.0279e-4 / 3.33e-6",
@@ -444,116 +444,6 @@
    "kind": "Older work",
    "published": "2017-06-01",
    "older": true
-  }
- },
- "briefs": [
-  {
-   "title": "3D-printed flexure replaces elastomer in tactile fingertip",
-   "field": "mechanisms",
-   "body": "PrintTac replaces cast elastomers with one 3D-printed compliant flexure over a commercial magnetometer board, keeping cost under USD 35. Magnets attached to a stiff plate undergo shared 6-DoF motion, which three-axis sensors read as magnetic shifts. Units assemble in five minutes without individual recalibration and accept swap-in tips. A force model trained on one build transfers to other printed copies with minimal error, though the abstract gives no numeric accuracy figure.",
-   "look": "Check the flexure geometry, possible filament creep or hysteresis over repeated loads, and the missing force error values before trusting claims of zero recalibration.",
-   "url": "https://arxiv.org/abs/2612.39576",
-   "from": "arXiv"
-  },
-  {
-   "title": "Reduced inverse dynamics speeds quadruped whole-body MPC",
-   "field": "control",
-   "body": "This controller optimizes quadruped motion, contact forces, and footholds using full rigid-body dynamics in an SQP solver. A reduced formulation eliminates unactuated torso accelerations, keeping joint inertial coupling intact while enforcing nonlinear actuator torque bounds. Across 448 frozen tests under a 12 ms budget, it hits target tolerances in 100% of stance, trot, and takeoff tests and 81-89% during flight or landing, matching acados acceptance while reaching accepted iterates 1.4-2.2x faster.",
-   "look": "Inspect how the reduced formulation removes base accelerations and note that the rough-terrain comparisons are in simulation rather than on physical hardware.",
-   "url": "https://arxiv.org/abs/2612.38079",
-   "from": "arXiv"
-  },
-  {
-   "title": "Cross-sensor checks catch single frozen UR5 streams",
-   "field": "perception",
-   "body": "This estimator handles stale readings, like a frozen camera, by keeping history and comparing joint angles inferred across sensors over time. Those mismatches steer two attention reads and a residual correction before decoding. In 24 single-sensor fault replays per UR5 dataset, per-coordinate end-effector MAE fell 70.7% on Berkeley recordings and 75.8% in simulation versus α-MDF. Adding cross-sensor comparisons cut simulated position error 38.4%, yet performance trailed α-MDF on all three simultaneously frozen Berkeley pairs.",
-   "look": "Look at how offline fault injection compares with real sensor glitches and why consensus fails once two streams freeze together.",
-   "url": "https://arxiv.org/abs/2612.40398",
-   "from": "arXiv"
-  },
-  {
-   "title": "Sim-only visual-force policy seats terminals and recovers",
-   "field": "simulation",
-   "body": "Pushing an occluded crimped terminal inside its housing can bend the cable when blocked. LATCH trains a policy using images and summed axial jaw force purely on 3,424 simulated demos built with measured latching force profiles. A scripted teacher executes recoveries after induced faults; fault-causing actions are excluded from supervision while histories remain. The policy hit 95.4% in simulation and 19 of 20 real trials, and recovery demos raised predefined-failure recovery from 1/15 to 15/15 physically.",
-   "look": "Examine how measured latching force profiles enter simulation and question whether 20 physical trials and 15 predefined faults capture real assembly variation.",
-   "url": "https://arxiv.org/abs/2612.38887",
-   "from": "arXiv"
-  }
- ],
- "essay": {
-  "title": "The woman who billed the crown",
-  "deck": "Behind Jeanne Baret's disguise sits a stranger trail of French paperwork and cash",
-  "paragraphs": [
-   "A payment of two hundred livres left the French royal treasury every year for a village in the Dordogne. The ledger listed the money under the fund for invalid servicemen. The recipient was a woman living in quiet retirement who had never carried a musket.",
-   "Her name was Jeanne Baret. History usually remembers her as the brave woman who disguised herself as a man to sail round the world with Louis Antoine de Bougainville's expedition. The real trail she left behind is stranger than a naval adventure. It is a paper trail of legal filings, backdated wills, abandoned children, and shrewd claims on state money.",
-   "She entered the paper record by walking thirty kilometres through Burgundy. Born in 1740 to a likely illiterate day labourer, she lost her mother and two stepmothers during childhood and vanished from official registers. By August 1764 she could sign her own name. Five months pregnant, she arrived in town alongside two wealthy witnesses who had also travelled far. She filed a formal declaration of pregnancy and refused to name the father.",
-   "Both Baret and her employer used institutional abandonment to clear their paths. Philibert Commerson, a botanist, had already left his own legitimate son, Archambault, with a relative in Toulon-sur-Arroux after his wife died in 1762, never seeing the boy again. Two weeks after Baret filed her pregnancy paper, Commerson recorded the official start of her service as his housekeeper. When Baret gave birth in Paris under an alias in December 1764, she surrendered her infant son to the Paris Foundlings Hospital, where the child died three months later. A second son born in May 1766 vanished from the records just as quietly.",
-   "Crates of scientific gear filled the hold of the Étoile in late 1766, so Captain François Chenard de la Giraudais surrendered his own large cabin to Commerson and his assistant. That extra space saved Baret from discovery. Posing as a valet and a stranger to Commerson to shield him from legal blame, she gained access to the captain's private toilet and avoided the crew's communal head. Before setting sail, Commerson drew up a will leaving his housekeeper six hundred livres, back wages, and their domestic furniture.",
-   "In Rio de Janeiro, while the ship's chaplain was murdered on shore and Commerson stayed on board with a leg ulcer, Baret helped collect specimens of a flowering vine that Commerson named Bougainvillea. In the Strait of Magellan, she hauled plant specimens and heavy stones across Patagonian ground while Commerson limped behind. He called her his beast of burden. She carried the physical weight of the expedition's field work while preserving her disguise under loose clothing.",
-   "The ship's officers could not even agree on when her secret came out. Bougainville wrote in his journal that her sex was exposed on Tahiti in April 1768, though he recorded the entry weeks after the event. Other shipboard logs placed the unmasking on New Ireland in mid-July. The ship's surgeon, François Vivès, wrote a bitter memoir after the voyage claiming that Baret told the captain she was a eunuch. Vivès also alleged that servants ambushed and inspected Baret to examine her body. Captain La Giraudais left no surviving log to resolve the contradictions.",
-   "Short on provisions, Bougainville offloaded Commerson and Baret on Mauritius in late 1768, handing them over to Governor Pierre Poivre and ridding his frigate of an illegal woman. On the island, Commerson's health broke down and his finances collapsed until his death in February 1773. Before he died, he tried to honour Baret by naming a Madagascar shrub Baretia bonafidia, matching her old Paris alias. The description reached Paris too late, and another botanist had already published the genus under a different name.",
-   "Botanical archives preserved Commerson while erasing Baret. Over seventy plant species carry Commerson's name today, while Baret received only a handful. A herbarium specimen at the New York Botanical Garden still bears Commerson's name on its label, even though modern botanists believe Baret gathered the plant herself.",
-   "Baret proved far more resilient on paper than her employer. By 1770 she had acquired property in Port Louis, where she ran a tavern and paid a fifty-livre fine in 1773 for serving alcohol on Sundays. In May 1774 she married Jean Dubernat, a French Army officer, bringing a small fortune to the union. They returned to France around 1775, completing her circumnavigation without a single clerk recording the date of her arrival. In 1776 she petitioned the Attorney General directly to collect Commerson's legacy and settled in Saint-Aulaye. By 1785 she persuaded the crown to grant her a royal pension from the military invalid fund."
-  ],
-  "craft": {
-   "name": "Open on a thing",
-   "week": 1,
-   "note": "This essay opens on an official money transfer before introducing the heroine, forcing the reader to encounter administrative evidence before knowing whose life it documents. Physical obstructions like crates and parchment logs take center stage to drive the narrative forward.",
-   "spots": [
-    {
-     "quote": "A payment of two hundred livres left the French royal treasury every year for a village in the Dordogne.",
-     "note": "Starting with a financial transaction establishes a concrete paper trail before any character steps into view."
-    },
-    {
-     "quote": "Crates of scientific gear filled the hold of the Étoile in late 1766, so Captain François Chenard de la Giraudais surrendered his own large cabin to Commerson and his assistant.",
-     "note": "Leading with the physical bulk of the equipment anchors a high-seas disguise in a problem of storage space and floor plan."
-    },
-    {
-     "quote": "Captain La Giraudais left no surviving log to resolve the contradictions.",
-     "note": "The paragraph closes on missing parchment to emphasize that naval romance vanishes where administrative records end."
-    }
-   ]
-  },
-  "words": [
-   {
-    "word": "alias",
-    "sense": "an assumed name used to hide an identity",
-    "line": "He signed the ledger under an alias, though his handwriting gave him away immediately."
-   },
-   {
-    "word": "invalid",
-    "sense": "relating to military disability or worn-out service",
-    "line": "The department maintained a tiny reserve fund for its invalid inspectors."
-   },
-   {
-    "word": "legacy",
-    "sense": "property or money left to someone in a will",
-    "line": "She spent months negotiating her rights to her predecessor's legacy."
-   },
-   {
-    "word": "resilient",
-    "sense": "able to endure or recover quickly from difficult conditions",
-    "line": "The cast-iron valve proved far more resilient than the rest of the engine block."
-   }
-  ],
-  "exercise": "Select a recent piece of technical work, such as a lab test, a software patch, or an equipment repair. Do not name yourself or the project in the opening sentence. Start instead with a physical object or document that marked the event, such as a burnt circuit board, a modified log file, or an unpaid purchase order. Let that object perform an action in your first sentence. Describe what happened around that thing using plain words, active verbs, and concrete nouns. Keep your personal role hidden until the second half of the paragraph, and end on a quiet physical fact about the outcome.",
-  "stage": "Clarity",
-  "sources": [
-   {
-    "title": "Jeanne Baret, Wikipedia",
-    "url": "https://en.wikipedia.org/wiki/Jeanne_Baret"
-   },
-   {
-    "title": "Louis Antoine de Bougainville, Wikipedia",
-    "url": "https://en.wikipedia.org/wiki/Louis_Antoine_de_Bougainville"
-   }
-  ],
-  "figure": {
-   "src": "essay.webp",
-   "alt": "Louis Antoine de Bougainville",
-   "caption": "Louis Antoine de Bougainville.",
-   "credit": "Joseph Ducreux, Public domain",
-   "after": 2
   }
  },
  "made_by": "gemini-3.5-flash-lite, gemini-4-hydrogen, gemini-helium, gemini-3.6-flash"

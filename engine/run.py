@@ -59,9 +59,9 @@ def faults(d, text, extra):
     """Everything code can object to. Hard faults block publication; soft ones are sent back for revision."""
     body = {k: v for k, v in d.items() if k in ("title", "deck", "lead", "sections", "recall")}
     hard = ["Number not in the paper and not calculated: " + x for x in checks.unsupported(body, text, extra)] + checks.copied(body, text)
-    soft = checks.slop(body); n = words(d["sections"]); v = sum(b["t"] in VISUAL for s in d["sections"] for b in s["blocks"])
+    soft = checks.slop(body) + [f"in {s['id']}: {x}" for s in d["sections"] for x in checks.dense(s["blocks"])]; n = words(d["sections"]); v = sum(b["t"] in VISUAL for s in d["sections"] for b in s["blocks"])
     if n < 1500: hard.append(f"only {n} words; write at least 1,700")
-    if n > 3000: soft.append(f"{n} words; cut to under 2,600")
+    if n > 2800: soft.append(f"{n} words; cut to under 2,600")
     if v < 6: hard.append(f"only {v} visual blocks; at least 8 are needed")
     if not any(b.get("own") and b.get("calc") for s in d["sections"] for b in s["blocks"]): soft.append("no worked calculation of your own")
     return hard, soft
@@ -194,7 +194,7 @@ THIS IS AN OLDER PAPER ({c['date'][:4]}). He reads it because the idea lasted, s
     best = None
     for turn in range(4):
         d = checks.undash(d); hard, soft = faults(d, text, extra); log(f"  draft {turn + 1}: {words(d['sections'])} words, {len(hard)} hard faults, {len(soft)} soft")
-        review = llm.ask("critic", fill("review", reader=CFG["reader"]), f"{whole}\n\nDRAFT\n{dump(d)}", lambda r: None if "score" in r else "score is required", .3) if turn < 3 else {"score": 0, "fixes": []}
+        review = llm.ask("critic", fill("review", reader=CFG["reader"]), f"{whole}\n\nDRAFT\n{dump(d)}", lambda r: None if "score" in r else "score is required", .3)
         if review.get("verdict") == "reject" and turn == 0: raise ValueError("the reviewer rejected the paper")
         rank = float(review.get("score") or 0) - 2 * min(len(hard), 4) - .2 * len(soft); log(f"  reviewer: {review.get('score')}/10")
         if best is None or rank > best[0]: best = (rank, d, hard, float(review.get("score") or 0))
@@ -250,7 +250,11 @@ def videos(d, p, notes, llm):
 
 
 def briefs(pool, llm):
-    by = {c["id"]: c for c in pool if len(c["abstract"]) > 200}
+    outside = [c for c in pool if c["from"] not in ("arXiv",) and c["id"].startswith("http")][:16]
+    for c in outside:
+        try: c["abstract"] = (c["abstract"] + " " + sources.article(c["url"]))[:3800]
+        except Exception: pass
+    by = {c["id"]: c for c in pool if len(c["abstract"]) > 350}; other = sum(c["from"] != "arXiv" for c in by.values()); log(f"  notes: {other} of {len(by)} items are from labs, journals or news")
     def ok(d):
         b = d.get("briefs") or []
         if len(b) < 3: return "four briefs are needed"
@@ -258,10 +262,11 @@ def briefs(pool, llm):
             c = by.get(x.get("id"))
             if not c: return f'id {x.get("id")} is not in the list'
             if not all(x.get(k) for k in ("title", "body", "look")): return "each brief needs title, body and look"
+            if sum(by[y["id"]]["from"] == "arXiv" for y in b if y.get("id") in by) > max(2, 4 - other): return "at most two notes may come from arXiv; use the labs, journals and news too"
             if x.get("field") not in FIELDS: return f'field must be one of {FIELDS}'
             y = {k: x[k] for k in ("title", "body", "look")}; bad = checks.unsupported(y, c["title"] + " " + c["abstract"]) + checks.copied(y, c["abstract"]) + checks.slop(y)
             if bad: return f'in "{x["title"]}": {"; ".join(bad[:4])}'
-    d = llm.ask("critic", fill("briefs", reader=CFG["reader"]), "\n\n".join(f"id: {k}\nsource: {c['from']}\n{c['title']}\n{c['abstract'][:1300]}" for k, c in by.items()), ok, .5)
+    d = llm.ask("critic", fill("briefs", reader=CFG["reader"]), "\n\n".join(f"id: {k}\nsource: {c['from']}\n{c['title']}\n{c['abstract'][:1700]}" for k, c in by.items()), ok, .5)
     return [{"title": x["title"], "field": x["field"], "body": x["body"], "look": x["look"], "url": by[x["id"]]["url"], "from": by[x["id"]]["from"]} for x in checks.undash(d["briefs"][:4])]
 
 
@@ -279,6 +284,8 @@ def essay(today, issues, llm, folder):
     if len(facts) < 7: raise ValueError("too few verified facts")
     try: angle = f["angles"][int(f.get("best", 0))]
     except (ValueError, IndexError, TypeError): angle = f["angles"][0]
+    spine = llm.ask("critic", fill("spine", topic=topic), dump({"facts": [dict(n=i, fact=x["fact"]) for i, x in enumerate(facts)], "angles": f["angles"]}), lambda d: None if d.get("claim") and 5 <= len(d.get("use") or []) <= 11 and all(isinstance(i, int) and 0 <= i < len(facts) for i in d["use"]) else "give a claim and the numbers of 6 to 10 facts to use", .7)
+    facts = [facts[i] for i in spine["use"]]; angle = dump({k: spine.get(k) for k in ("claim", "open_on", "turn", "end_on")}); log(f"  claim: {spine['claim'][:140]}")
     old = [i["essay"] for i in issues if i.get("essay")]; ex = json.loads((ROOT / "issues/2026-12-27.json").read_text())["essay"]
     lo, hi = [int(x.replace(",", "")) for x in stage["length"].split(" to ")]
     sysm = fill("essay", topic=topic, angle=str(angle), stage=f"{stage['name']}. {stage['aim']}", craft=tech, craft_name=tech.split(":")[0], length=stage["length"], words=stage["words"], openings=" / ".join(o["paragraphs"][0][:110] for o in old[-6:]), example={k: ex[k] for k in ("title", "deck", "paragraphs", "craft", "words", "exercise")})
@@ -290,19 +297,20 @@ def essay(today, issues, llm, folder):
     def bad(d):
         body = {k: d[k] for k in ("title", "deck", "paragraphs")}; joined = " ".join(d["paragraphs"]); n = len(joined.split())
         h = ["Number not in the sources: " + x for x in checks.unsupported(body, text)] + checks.copied(body, text, 12)
-        s = checks.slop(d) + [f'"{w["word"]}" does not occur in the essay' for w in d["words"] if w["word"].lower().split()[0][:5] not in joined.lower()] + [f'spot not found word for word: "{q["quote"][:60]}"' for q in d["craft"].get("spots", []) if not any(q["quote"] in p for p in d["paragraphs"])]
+        s = checks.slop(d) + checks.crowded(d["paragraphs"]) + [f'"{w["word"]}" does not occur in the essay' for w in d["words"] if w["word"].lower().split()[0][:5] not in joined.lower()] + [f'spot not found word for word: "{q["quote"][:60]}"' for q in d["craft"].get("spots", []) if not any(q["quote"] in p for p in d["paragraphs"])]
         for q in re.findall(r'"([^"]{12,})"', joined):
             if not checks.in_source(q, text): h.append(f'quotation not in the sources: "{q[:70]}"')
         if not lo * .8 <= n <= hi * 1.25: s.append(f"{n} words; aim for {stage['length']}")
         return h, s
     d = llm.ask("writer", sysm, "FACTS YOU MAY USE\n" + dump(facts), ok, .9); best = None
     for turn in range(4):
-        d = checks.undash(d); h, s = bad(d); ed = llm.ask("critic", fill("edit", craft=tech), f"FACTS\n{dump(facts)}\n\nDRAFT\n{dump(d)}", lambda r: None if "score" in r else "score is required", .4) if turn < 3 else {"score": 0, "fixes": []}
+        d = checks.undash(d); h, s = bad(d); ed = llm.ask("critic", fill("edit", craft=tech), f"FACTS\n{dump(facts)}\n\nDRAFT\n{dump(d)}", lambda r: None if "score" in r else "score is required", .4)
         log(f"  draft {turn + 1}: editor {ed.get('score')}/10, {len(h)} hard faults, {len(s)} soft"); rank = float(ed.get("score") or 0) - 2 * min(4, len(h)) - .25 * len(s)
         if best is None or rank > best[0]: best = (rank, d, h, float(ed.get("score") or 0))
         if (not h and len(s) < 2 and float(ed["score"]) >= 8) or turn == 3: break
         d = llm.ask("writer", sysm, f"FACTS YOU MAY USE\n{dump(facts)}\n\nYOUR DRAFT\n{dump(d)}\n\nEDITOR\n{dump(ed.get('fixes'))}\n\nFAULTS FOUND BY CODE (all must go)\n" + "\n".join((h + s)[:30]) + "\n\nReturn the whole essay again as JSON, rewritten where needed. Rewrite whole paragraphs; don't patch phrases.", ok, .8)
     _, d, h, score = best
+    if score < 7: log(f"  best essay scored only {score}; it goes out, and the log says so")
     if h:   # drop the offending sentences if enough of the essay survives
         wrong = lambda x: checks.unsupported(x, text) or checks.copied(x, text, 12) or any(not checks.in_source(q, text) for q in re.findall(r'"([^"]{12,})"', x))
         d["paragraphs"] = [q for q in (" ".join(x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z\"*])", q) if not wrong(x)) for q in d["paragraphs"]) if q]; h, _ = bad(d); n = len(" ".join(d["paragraphs"]).split()); log(f"  pruned to {n} words; {len(h)} hard faults left")
@@ -319,11 +327,11 @@ def essay(today, issues, llm, folder):
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("--date"); a.add_argument("--force", action="store_true"); a = a.parse_args()
-    today = dt.date.fromisoformat(a.date) if a.date else dt.datetime.now(ZoneInfo(CFG["timezone"])).date(); d = today.isoformat(); path = ROOT / f"issues/{d}.json"
+    a = argparse.ArgumentParser(); a.add_argument("--date"); a.add_argument("--tomorrow", action="store_true"); a.add_argument("--force", action="store_true"); a = a.parse_args()
+    today = dt.date.fromisoformat(a.date) if a.date else dt.datetime.now(ZoneInfo(CFG["timezone"])).date() + dt.timedelta(days=a.tomorrow); d = today.isoformat(); path = ROOT / f"issues/{d}.json"
     if path.exists() and not a.force: old = json.loads(path.read_text()); missing = [k for k in ("report", "essay", "briefs") if not old.get(k)]
     else: old, missing = {}, ["report", "essay", "briefs"]
-    if d < CFG["start"] and not a.force: print(f"daily issues start on {CFG['start']}"); return 0
+    if d < CFG["start"] and not a.date: print(f"daily issues start on {CFG['start']}"); return 0
     if not missing: print(f"{d} is already complete"); return 0
     issues = [i for i in past() if i["date"] < d]; field = CFG["week"][today.weekday()]; llm = LLM(CFG, log); folder = ROOT / "media" / d; issue = {"date": d, "field": field, **{k: v for k, v in old.items() if v}}; scores = {}
     log(f"issue {d}, {field}; still to make: {', '.join(missing)}"); pool, health = [], {}

@@ -28,7 +28,7 @@ def mend_tex(o):
 
 class LLM:
     def __init__(self, cfg, log, call=None, sleep=time.sleep):
-        self.cfg, self.log, self.dead, self.last, self.used = cfg, log, set(), {}, []
+        self.cfg, self.log, self.dead, self.last, self.used = cfg, log, {}, {}, []
         self.call, self.sleep = call or self._http, sleep
         self.ready = {n for n, p in cfg["providers"].items() if os.environ.get(p["key"])}
         if not self.ready and call is None: raise OutOfModels("No model key is set. Add GEMINI_API_KEY under Settings, Secrets and variables, Actions.")
@@ -42,7 +42,7 @@ class LLM:
         last = "no model tried"
         for name in self.cfg["models"][role]:
             provider, model = name.split(":", 1)
-            if name in self.dead or (self.ready and provider not in self.ready): continue
+            if self.dead.get(name, 0) > time.time() or (self.ready and provider not in self.ready): continue
             extras = {"response_format": {"type": "json_object"}, "reasoning_effort": "low" if role == "clerk" else "high"}
             nudge = ""; tries = 0
             while tries < 4:
@@ -62,7 +62,7 @@ class LLM:
                     if e.code == 400 and extras: extras.pop("reasoning_effort", None) or extras.clear(); continue
                     if e.code == 429 and not re.search(r"per ?day|PerDay|daily|limit: 0", body, re.I) and tries < 3: self.sleep(65); continue
                     if e.code >= 500 and tries < 3: self.sleep(25 * tries); continue
-                    self.dead.add(name); break
+                    self.dead[name] = time.time() + (600 if e.code >= 500 else 86400); break   # busy models get another chance
                 except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                     last = f"{model}: {e}"; self.sleep(10)
                 except (ValueError, KeyError, TypeError) as e:

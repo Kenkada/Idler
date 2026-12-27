@@ -1,5 +1,5 @@
 """Read a whole paper into plain text plus figures."""
-import io, re, urllib.parse
+import io, logging, re, urllib.parse
 from bs4 import BeautifulSoup
 from PIL import Image
 from .sources import get, squash
@@ -44,7 +44,7 @@ def arxiv(i):
 
 def pdf(url):
     """Text only. Used for older papers, whose figures are not free to reuse anyway."""
-    from pypdf import PdfReader
+    from pypdf import PdfReader; logging.getLogger("pypdf").setLevel(logging.ERROR)
     pages = [p.extract_text() or "" for p in PdfReader(io.BytesIO(get(url, timeout=120, binary=True))).pages[:130]]
     text = "\n".join(pages); text = re.sub(r"(\w)-\n(\w)", r"\1\2", text); text = re.sub(r"[ \t]+", " ", text)
     letters = sum(ch.isalpha() or ch.isspace() for ch in text) / max(1, len(text))

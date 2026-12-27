@@ -10,6 +10,9 @@ WHAT GOOD LOOKS LIKE
 - Find one thing the paper leaves unexplained, say so, and hand it to him as a question.
 - Work something out yourself with the paper's own numbers. Those go in a note with "own": true and a "calc" list, which code will recompute.
 
+PACE
+He reads this over breakfast. A paragraph makes one point, in under 115 words, with at most five numbers; choose the ones that change his mind and drop the rest. For each prerequisite go in this order: something he has felt or seen, then the idea in words, then the equation, then one number. Do not derive with Lagrangians, Laplace transforms or Schur complements in the text; say what the result means. Never stack three technical terms in one sentence. A mass or inertia is not "stiff"; use each physical word exactly.
+
 VOICE
 Plain, exact, a little dry. Short sentences beside long ones. British spelling. Say "you". No hype, no praise for the authors, no "not X but Y" constructions, no sentence that only announces the next one, no closing line that repeats the paragraph, no groups of three for rhythm, no em dashes. Never copy the paper's wording; more than nine words in a row from the paper is rejected.
 

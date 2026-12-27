@@ -1,5 +1,5 @@
 """Rules a draft must pass before it is published. These run in code, so a persuasive model cannot argue with them."""
-import ast, math, operator, re
+import ast, math, operator, re, unicodedata
 
 NUM = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?:k\b)?")
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
@@ -106,4 +106,24 @@ def undash(node):
 
 
 def in_source(quote, text):
-    n = lambda s: " ".join(re.findall(r"[a-z0-9]+", s.lower())); q = n(quote); return len(q) > 12 and q in n(text)
+    n = lambda s: "".join(re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", s).lower())); q = n(quote); return len(q) > 12 and q in n(text)
+
+
+def dense(blocks):
+    """Paragraphs that carry more than a reader can hold at once."""
+    out = []
+    for b in blocks:
+        if b.get("t") not in ("p", "note"): continue
+        s = b.get("text", ""); n, k = len(re.sub(r"\$[^$]*\$", "x", s).split()), len(NUM.findall(re.sub(r"\$[^$]*\$", lambda m: m[0] if re.search(r"\d\.\d|\d{2}", m[0]) else "x", s))); most = 9 if b["t"] == "note" else 5
+        if n > 115: out.append(f"{n} words in one paragraph, split it or cut it (limit 115): \"{s[:60]}...\"")
+        if k > most: out.append(f"{k} numbers in one paragraph, keep the {most} that matter: \"{s[:60]}...\"")
+    return out
+
+
+def crowded(paragraphs):
+    """An essay that lists instead of telling."""
+    t = " ".join(paragraphs); w = len(t.split()); k = len(NUM.findall(t)); out = []
+    names = {m for m in re.findall(r"(?<![.!?\"] )(?<!^)\b[A-Z][a-zà-ÿ]{2,}\b", t)}
+    if k > w / 60: out.append(f"{k} dates and figures in {w} words; keep at most {w // 60}")
+    if len(names) > max(18, w // 45): out.append(f"{len(names)} different names and places; the reader can follow about {max(18, w // 45)}. Cut the minor ones")
+    return out

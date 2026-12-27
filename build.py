@@ -242,7 +242,8 @@ def feed(issues, base):
 def main():
     global VER
     VER = dt.datetime.now(dt.timezone.utc).strftime("%y%m%d%H%M")
-    issues = sorted((json.loads(p.read_text()) for p in (ROOT / "issues").glob("20*.json")), key=lambda i: i["date"], reverse=True)
+    today = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=5, minutes=30)).date().isoformat()   # India
+    issues = sorted((i for i in (json.loads(p.read_text()) for p in (ROOT / "issues").glob("20*.json")) if i["date"] <= today), key=lambda i: i["date"], reverse=True)
     if not issues: sys.exit("no issues to build")
     found = {(m["tex"], True) for m in MODELS.values()}; collect(issues, found); render_tex(found)
     shutil.rmtree(OUT, ignore_errors=True); shutil.copytree(ROOT / "site", OUT, ignore=shutil.ignore_patterns("katex.min.js")); shutil.copytree(ROOT / "media", OUT / "media")

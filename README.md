@@ -9,7 +9,7 @@ An idler gear passes motion between two others. *The Idler* was also Samuel John
 
 1. **Settings, Pages, Source:** choose "GitHub Actions".
 2. **Settings, Secrets and variables, Actions, New repository secret:** `GEMINI_API_KEY`, free from https://aistudio.google.com.
-3. **Actions, Daily issue, Run workflow** to make an issue now. Tick "Remake it" for dates before `start` in `config.json`.
+3. **Actions, Daily issue, Run workflow** to make an issue now. Give a date to make one before `start` in `config.json`.
 
 Optional secrets, each free: `OPENROUTER_API_KEY` (backup models), `GROQ_API_KEY` (backup for small jobs), `YOUTUBE_API_KEY` (YouTube Data API v3, finds videos for each paper).
 
@@ -17,7 +17,7 @@ Free Gemini requests may be used by Google to improve its products. Only publish
 
 ## How an issue is made
 
-`.github/workflows/daily.yml` runs at about 02:47 and 05:17 in India. The second run only fills in what the first missed.
+`.github/workflows/daily.yml` runs three times. At about 14:53 in India it writes tomorrow's issue, just after the free quota resets. At 00:17 it publishes that issue and fills in anything that failed, and 02:47 is a last attempt. An issue stays hidden until its own date.
 
 1. `engine/sources.py` searches arXiv and Europe PMC for the day's field, and reads the news feeds in `config.json`.
    Sundays and every second day go to **older work that has lasted**: the hand-picked shelf in `plan/classics.json`, plus papers over two years old ranked by citations per year. The weekday fields swap between new and older each week. Most older papers don't allow their figures to be copied, so those reports use drawn diagrams and models.

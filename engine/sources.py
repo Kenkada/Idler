@@ -1,5 +1,5 @@
 """Find new work: arXiv, open-access journals through Europe PMC, and news feeds. Nothing here needs a key."""
-import datetime as dt, json, re, time, urllib.error, urllib.parse, urllib.request
+import datetime as dt, gzip, json, re, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from bs4 import BeautifulSoup
 
@@ -13,7 +13,7 @@ def get(url, timeout=40, tries=3, binary=False, limit=30_000_000):
     for i in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
-                b = r.read(limit); return b if binary else b.decode("utf-8", "replace")
+                b = r.read(limit); b = gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b; return b if binary else b.decode("utf-8", "replace")
         except Exception as e:
             code = getattr(e, "code", 0)
             if i == tries - 1 or code in (400, 401, 403, 404, 410): raise
@@ -67,8 +67,12 @@ def citations(cands):
 
 def later_work(c, n=8):
     """The best-known papers that cite this one, so a report can say what came of it."""
-    if not c["id"].startswith("arxiv:"): return []
-    d = json.loads(get(S2 + f"ARXIV:{c['id'][6:]}/citations?fields=title,year,abstract,citationCount&limit=500", timeout=40))["data"]
+    if not c["id"].startswith("arxiv:"): return later_by_title(c)
+    return _citing("ARXIV:" + c["id"][6:], n)
+
+
+def _citing(pid, n=8):
+    d = json.loads(get(S2 + f"{pid}/citations?fields=title,year,abstract,citationCount&limit=500", timeout=40))["data"]
     p = [x["citingPaper"] for x in d if x.get("citingPaper", {}).get("abstract")]
     return sorted(p, key=lambda x: -(x.get("citationCount") or 0))[:n]
 
@@ -92,7 +96,11 @@ def feeds(cfg, since):
     items, health = [], {}
     for name, url in cfg.items():
         try:
-            root = ET.fromstring(get(url, timeout=25, tries=2, binary=True)); n = 0
+            raw = get(url, timeout=25, tries=2, binary=True)
+            if b"<html" in raw[:3000].lower():   # a normal page: follow the feed it advertises
+                s = BeautifulSoup(raw, "lxml"); a = s.find("link", type=re.compile("rss|atom")) or s.find("a", href=re.compile(r"rss", re.I))
+                raw = get(urllib.parse.urljoin(url, a["href"]), timeout=25, tries=2, binary=True)
+            root = ET.fromstring(raw.strip()); n = 0
             for e in [x for x in root.iter() if x.tag.split("}")[-1] in ("item", "entry")][:25]:
                 v = {c.tag.split("}")[-1]: c for c in e}
                 link = squash(v["link"].text) or v["link"].get("href") if "link" in v else ""
@@ -105,6 +113,23 @@ def feeds(cfg, since):
             health[name] = f"ok, {n} new"
         except Exception as e: health[name] = f"failed: {type(e).__name__} {getattr(e, 'code', '')}".strip()
     return items, health
+
+
+def article(url):
+    """The readable paragraphs of a news page, so a note can rest on more than a headline."""
+    s = BeautifulSoup(get(url, timeout=25, tries=1, limit=3_000_000), "lxml")
+    for x in s.select("script, style, nav, footer, aside, form"): x.decompose()
+    ps = [squash(p.get_text(" ")) for p in (s.find("article") or s.find("main") or s).find_all("p")]
+    return " ".join(p for p in ps if len(p) > 60)[:3500]
+
+
+def later_by_title(c):
+    """Find a paper that is not on arXiv by its title, for its citation count and what followed."""
+    d = json.loads(get(S2 + "search/match?" + urllib.parse.urlencode({"query": c["title"], "fields": "title,citationCount"}), timeout=40))["data"][0]
+    same = lambda s: re.sub(r"\W", "", s.lower())
+    if same(d["title"])[:40] != same(c["title"])[:40]: return []
+    c["cited"] = d.get("citationCount") or 0; time.sleep(2)
+    return _citing(d["paperId"])
 
 
 def wiki(titles, log):
