@@ -1,0 +1,701 @@
+{
+ "date": "2027-01-01",
+ "field": "simulation",
+ "report": {
+  "title": "Replacing a hundred-parameter actuator model with a tiny neural network",
+  "deck": "In 2019, a 32 kg quadruped learned to trot, sprint, and flip upright in simulation by keeping rigid-body physics analytical and fitting its messy actuators with four minutes of real data.",
+  "lead": null,
+  "sections": [
+   {
+    "id": "aim",
+    "title": "What was broken before 2019",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Before 2019, dynamic legged robots ran almost exclusively on hand-crafted control software. Modular controllers split walking into decoupled stages: a simplified template model picked footholds, a planner drew foot arcs, and a PID loop chased them. That worked outdoors on machines like ANYmal, yet engineers spent months tuning each gait by hand and had to restrict body posture and limb speed so the simple approximations stayed valid."
+     },
+     {
+      "t": "p",
+      "text": "Trajectory optimisation promised less manual tuning by solving rigid-body equations numerically. Because intermittent ground contacts break smooth derivatives, teams smoothed contact forces or fixed contact timings ahead of time. Solving those optimisations onboard stayed slow, and the resulting plans still depended on separate tracking loops that drifted whenever real hardware lagged behind."
+     },
+     {
+      "t": "p",
+      "text": "Reinforcement learning offered automated end-to-end tuning, yet running it straight on a heavy quadruped risks broken hardware and weeks of floor time. Simulation-to-reality transfer had succeeded on Minitaur, a small quadruped with direct-drive motors whose torque equations fit cleanly on paper. Larger legged machines rarely use direct drive."
+     },
+     {
+      "t": "p",
+      "text": "ANYmal weighs 32 kg, stands on 55 cm legs, and drives 12 joints through series-elastic actuators. Those compliant drives absorb landing shocks and measure torque cleanly, at the price of cost and lower power output. They also hide layered internal dynamics that defeated analytical modelling. The authors asked whether simulation-trained neural policies could transfer straight onto ANYmal and beat existing model-based controllers."
+     }
+    ]
+   },
+   {
+    "id": "before",
+    "title": "What you need first",
+    "blocks": [
+     {
+      "t": "h",
+      "text": "Floating-base rigid links and hard contacts"
+     },
+     {
+      "t": "p",
+      "text": "ANYmal's frame is represented as 41 rigid collision bodies derived from CAD and evaluated with fast recursive algorithms (composite rigid-body and Newton-Euler routines). Because unmodelled wiring and electronics leave CAD inertia off by up to about 20%, the mechanical model is accurate in structure yet uncertain in its numbers. Unlike a bolted robot arm, a quadruped has six unactuated floating-base degrees of freedom: three translations and three rotations."
+     },
+     {
+      "t": "eq",
+      "tex": "M(q)\\ddot{q} + C(q,\\dot{q})\\dot{q} + g(q) = S^T \\tau + J_c(q)^T \\lambda",
+      "legend": [
+       [
+        "M(q)",
+        "mass and inertia matrix across base and joints"
+       ],
+       [
+        "C(q,\\dot{q})\\dot{q}",
+        "Coriolis and centrifugal terms"
+       ],
+       [
+        "g(q)",
+        "gravity torque vector"
+       ],
+       [
+        "S^T \\tau",
+        "selection matrix putting zero torque on the 6 base coordinates and actuator torque on the 12 joints"
+       ],
+       [
+        "J_c(q)^T \\lambda",
+        "ground and body contact forces mapped onto the generalised coordinates"
+       ]
+      ],
+      "say": "With zero motor torque acting on the floating torso directly, ANYmal can only accelerate or turn its body by pushing against the ground through contact forces."
+     },
+     {
+      "t": "p",
+      "text": "For ground interaction, the authors use a hard-contact solver enforcing the 3D Coulomb friction cone: tangential force magnitude cannot exceed the normal force times the friction coefficient ($|f_t| \\le \\mu f_n$). Approximating concrete as a soft spring invites numerical blow-up unless the time step shrinks drastically."
+     },
+     {
+      "t": "model",
+      "id": "timestep",
+      "ask": "Raise Floor stiffness while keeping Time step large, then watch the contact blow up. Now lower Time step until it settles. That instability explains why walking simulators avoid soft-spring floors and rely on dedicated hard-contact solvers."
+     },
+     {
+      "t": "h",
+      "text": "Why a series-elastic actuator defeats simple formulas"
+     },
+     {
+      "t": "p",
+      "text": "A series-elastic actuator places a compliant spring between a high-ratio gearbox and the output link. One encoder reads output angle and a second measures spring twist, leaving rotor velocity and internal controller states unobservable. You command a target angle, and the drive converts it into desired torque through a low-impedance PD law."
+     },
+     {
+      "t": "eq",
+      "tex": "\\tau_{\\mathrm{des}} = k_p(\\phi^* - \\phi) - k_d\\dot{\\phi}",
+      "legend": [
+       [
+        "\\tau_{\\mathrm{des}}",
+        "torque requested from the inner drive loop"
+       ],
+       [
+        "\\phi^*",
+        "commanded target angle from the policy"
+       ],
+       [
+        "\\phi",
+        "measured joint angle"
+       ],
+       [
+        "k_p",
+        "proportional stiffness gain (50 Nm/rad here)"
+       ],
+       [
+        "k_d",
+        "derivative damping gain (0.1 Nm/rad/s here)"
+       ]
+      ],
+      "say": "The joint acts like a soft torsion spring pulling toward the target angle, damped against fast rotation."
+     },
+     {
+      "t": "p",
+      "text": "Setting $k_p = 50$ Nm/rad comes from dividing nominal torque ($\\pm 30$ Nm) by nominal motion range ($\\pm 0.6$ rad), placing position targets and torques on the same scale. Downstream sits a nested chain: a torque PID loop computes current, and Field-Oriented Control (FOC) turns that current into three-phase voltages aligned with the motor's magnetic field. Spring windup, nonlinear gearbox friction, and nested loops create amplitude-dependent mechanical response times, leaving simple fixed-lag models wrong."
+     },
+     {
+      "t": "model",
+      "id": "pd",
+      "ask": "Set Stiffness gain Kp high and Damping gain Kd modest so the arm settles cleanly. Now raise Delay and watch steady tracking turn into sustained shaking, the exact failure seen when simulation assumes instant actuators."
+     },
+     {
+      "t": "flow",
+      "title": "Inside one ANYmal actuator loop",
+      "nodes": [
+       [
+        "pd",
+        "Outer PD",
+        "converts angle error to desired torque"
+       ],
+       [
+        "pid",
+        "Torque PID",
+        "turns torque error into target current"
+       ],
+       [
+        "foc",
+        "FOC & motor",
+        "drives three-phase voltage into gearbox"
+       ],
+       [
+        "sea",
+        "Gear & spring",
+        "deflects elastic element under load"
+       ],
+       [
+        "joint",
+        "Joint output",
+        "applies real torque to link"
+       ]
+      ],
+      "caption": "Rotor velocity, PID integrators, gearbox friction, spring deflection, and communication lags sit inside this cascade, hidden from the high-level controller."
+     },
+     {
+      "t": "h",
+      "text": "Optimising future rewards without letting the robot freeze"
+     },
+     {
+      "t": "p",
+      "text": "The authors chose Trust Region Policy Optimization (TRPO) because it ran across all three tasks with default parameters unchanged and handled roughly a quarter of a billion transitions in four hours. To deal with hidden actuator and contact states, the stochastic policy takes a short window of recent observations $\\mathbf{O}_t$ instead of just the current reading."
+     },
+     {
+      "t": "eq",
+      "tex": "\\begin{gathered} \\pi^* = \\operatornamewithlimits{argmax}_{\\pi} \\mathbb{E}_{\\tau(\\pi)}\\left[\\sum_{t=0}^{\\infty} \\gamma^t r_t\\right] \\\\[6pt] \\gamma^{t_{1/2}/\\Delta t} = 0.5 \\end{gathered}",
+      "legend": [
+       [
+        "\\pi^*",
+        "optimal stochastic policy"
+       ],
+       [
+        "r_t",
+        "reward received at step t"
+       ],
+       [
+        "\\gamma",
+        "per-step discount factor between 0 and 1"
+       ],
+       [
+        "t_{1/2}",
+        "reward half-life in seconds"
+       ],
+       [
+        "\\Delta t",
+        "control step duration in seconds"
+       ]
+      ],
+      "say": "Choose the policy whose stream of future rewards, shrunk slightly each step, has the highest average sum."
+     },
+     {
+      "t": "p",
+      "text": "The half-life relation ties $\\gamma$ to real wall-clock time. For locomotion, $\\gamma = 0.9988$ at a 0.01 s step yields a 5.77 s half-life. A horizon spanning several seconds penalises standing torque over time, pushing the policy toward straighter knees instead of a tiring crouch."
+     },
+     {
+      "t": "p",
+      "text": "Heavy torque and speed penalties charged from iteration one trap a learner in standing still, which scores cheaply compared with stumbling forward. Scaling auxiliary penalties down early lets the policy chase the task objective first, then tighten efficiency once walking emerges."
+     },
+     {
+      "t": "eq",
+      "tex": "k_{c,j+1} \\leftarrow (k_{c,j})^{k_d}",
+      "legend": [
+       [
+        "k_{c,j}",
+        "penalty multiplier at training iteration j"
+       ],
+       [
+        "k_0",
+        "initial multiplier (0.3 in all runs)"
+       ],
+       [
+        "k_d",
+        "advance rate (0.997 in all runs)"
+       ]
+      ],
+      "say": "Raising a number below one to a power slightly below one moves it smoothly upward toward one each iteration."
+     },
+     {
+      "t": "video",
+      "id": "-deICvHVo5A",
+      "title": "Avengeres Ultron #4 | Series Elastic Actuators | James Bruton",
+      "channel": "James Bruton",
+      "why": "Watch this maker build to see how series-elastic actuators use springs and force sensing at the joints."
+     }
+    ]
+   },
+   {
+    "id": "attempt",
+    "title": "Try it before you read on",
+    "blocks": [
+     {
+      "t": "attempt",
+      "prompt": "You have a fast rigid-body solver for the 32 kg frame, and 12 identical actuators whose hidden PID loops, gearbox friction, spring twist, and lags defeat your equations. You cannot measure rotor speed; you can only log target angle, joint angle, joint velocity, and output torque. What motion do you command while logging data, and what exact inputs should a small network receive so it can stand in for the missing internal states?",
+      "hint": "A dynamic system with delays and hidden states leaves signatures in its recent input-output history. Think also about what breaks if your test script moves at only one comfortable speed."
+     }
+    ]
+   },
+   {
+    "id": "method",
+    "title": "How they built the hybrid simulator",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "First, the team modelled ANYmal's articulated frame from CAD with 41 collision bodies. To protect against roughly 20% inertia uncertainty from cables and electronics, training cycled across 30 randomised robot models. Link masses varied uniformly by $\\pm 15\\%$, centres of mass by $\\pm 2$ cm, and joint positions by $\\pm 2$ cm."
+     },
+     {
+      "t": "p",
+      "text": "Second, they replaced analytical actuator equations with supervised data logged on the real robot. A scripted sine-wave foot trajectory swept amplitudes from 5 to 10 cm and frequencies from 1 to 25 Hz while the feet made and broke ground contact and an operator pushed the body manually."
+     },
+     {
+      "t": "p",
+      "text": "All 12 identical actuators logged in parallel at 400 Hz, gathering over one million samples in under four minutes, with roughly 10% held back for validation. Sweeping across wide frequencies proved essential. Narrow excitation left the learned model blind to fast transients, triggering unnatural oscillations later during policy training."
+     },
+     {
+      "t": "p",
+      "text": "They fed that dataset to an actuator network: a multi-layer perceptron (MLP, meaning stacked layers of weighted sums followed by simple nonlinear curves) with three hidden layers of 32 units each. Its inputs are current joint position error and velocity, plus snapshots taken $0.01$ s and $0.02$ s earlier. Those two past points let the network infer communication delays and hidden internal states."
+     },
+     {
+      "t": "p",
+      "text": "Between hidden layers, the team tested $\\tanh(x) = (e^x - e^{-x})/(e^x + e^{-x})$ against $\\mathrm{softsign}(x) = x/(1+|x|)$, which avoids slow exponential calls. Both reached 0.7 to 0.8 Nm RMS validation error, yet softsign evaluated all 12 joints in 12.2 $\\mu$s instead of 31.6 $\\mu$s for tanh."
+     },
+     {
+      "t": "flow",
+      "title": "Closed-loop hybrid simulation",
+      "nodes": [
+       [
+        "pol",
+        "Policy MLP",
+        "maps noisy state to target angles"
+       ],
+       [
+        "buf",
+        "History buffer",
+        "computes error from real joint state at 3 times"
+       ],
+       [
+        "act",
+        "Actuator net",
+        "3x32 softsign MLP predicts 12 torques"
+       ],
+       [
+        "sim",
+        "Rigid-body solver",
+        "steps 41 bodies with hard contacts"
+       ]
+      ],
+      "back": {
+       "from": "sim",
+       "to": "pol",
+       "label": "noisy state to policy; true joint state to buffer"
+      },
+      "caption": "Two feedback paths leave the solver: noisy observations reach the policy at the slower control rate, while noise-free joint angles and speeds enter the history buffer at the faster simulator rate."
+     },
+     {
+      "t": "p",
+      "text": "Third, TRPO trained a separate policy MLP for each task with 256 and 128 hidden units using bounded $\\tanh$ activations. Unbounded $\\mathrm{ReLU}(x) = \\max(0, x)$ curves can command violent actions when real hardware drifts onto unfamiliar states, whereas $\\tanh$ saturates smoothly."
+     },
+     {
+      "t": "p",
+      "text": "The policy emits target joint angles that the low-impedance gains convert to torque. Unlike classic time-indexed position control, which assumes a tracker follows a precomputed clock tightly, this policy is state-indexed. It anticipates tracking error ($\\phi^* - \\phi$) and deliberately commands offsets that generate useful ground-reaction impulses."
+     },
+     {
+      "t": "p",
+      "text": "For locomotion, episodes begin either near a nominal standing pose or from a previous trajectory state, keeping random early exploration from collapsing instantly. Uniform noise was added to observations during training, including $\\pm 0.5$ rad/s on joint velocity estimates computed by differentiating encoder angles. Base height was estimated from leg kinematics under a flat-ground assumption, then dropped for fall recovery."
+     },
+     {
+      "t": "eq",
+      "tex": "K(x) = -\\frac{1}{e^x + 2 + e^{-x}}",
+      "legend": [
+       [
+        "x",
+        "magnitude of tracking error, such as velocity error"
+       ],
+       [
+        "K(x)",
+        "bounded kernel ranging from -0.25 at x = 0 toward 0 as x grows"
+       ],
+       [
+        "c_w",
+        "negative weight (-6 Δt) converting K(x) into a positive reward"
+       ]
+      ],
+      "say": "Multiplying this negative kernel by negative task weights gives a bounded positive reward that fades gently to zero for large errors."
+     },
+     {
+      "t": "p",
+      "text": "That bounded shape stops early training from collapsing. With a negative Euclidean or quadratic penalty, huge mistakes by an untrained robot pile up massive negative score, making early termination (a fixed cost of 1, then zero forever) look better than stumbling onward. Multiplying $K(x)$ by negative weights such as $c_w = -6\\Delta t$ and $c_{v1} = -10\\Delta t$ guarantees a positive reward capped at zero on the bad side."
+     },
+     {
+      "t": "p",
+      "text": "For fall recovery, naive random pose sampling frequently placed links intersecting the floor. Instead, the authors dropped ANYmal from 1.0 m with randomised angles and orientations, simulated 1.2 s of settling, and launched training from those physically valid poses. Onboard deployment ran the exported weights on one CPU thread, taking 25 $\\mu$s per evaluation (0.25% of a core at 100 Hz)."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Four different clock rates in the paper",
+      "text": "Bare rigid-body physics runs near 900,000 steps/s, roughly twice the hybrid rate once actuator networks run. Policy training rates are never stated directly, yet the discount formula exposes them: 0.01 s (100 Hz) for locomotion and 0.05 s (20 Hz) for recovery. Including TRPO updates, wall-clock speedup drops to 54 times for locomotion and 172 times for recovery. On hardware, locomotion runs at 200 Hz and recovery at 100 Hz.",
+      "calc": [
+       {
+        "expr": "5.77/(log(0.5)/log(0.9988))",
+        "value": 0.01
+       },
+       {
+        "expr": "4.93/(log(0.5)/log(0.993))",
+        "value": 0.05
+       },
+       {
+        "expr": "1/0.01",
+        "value": 100
+       },
+       {
+        "expr": "1/0.05",
+        "value": 20
+       },
+       {
+        "expr": "(9*24)/4",
+        "value": 54
+       },
+       {
+        "expr": "(79*24)/11",
+        "value": 172.4
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "new",
+    "title": "What was new in 2019",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Most pieces of this pipeline existed before 2019. TRPO, recursive rigid-body dynamics, dynamics randomisation, curriculum scaling, and low-impedance position actions all drew on earlier work. Sim-to-real transfer had already been demonstrated on direct-drive hardware."
+     },
+     {
+      "t": "p",
+      "text": "What changed was how the actuator gap got closed on heavy compliant hardware. Prior analytical SEA models for ANYmal carried nearly 100 parameters, took at least three weeks to build, and still failed policy transfer. Swapping that derivation for a small supervised network inside a fast hybrid simulator let policies transfer straight onto a 32 kg quadruped without any training on the physical machine."
+     },
+     {
+      "t": "p",
+      "text": "Looking ahead, the authors noted that each training run produced one single-faceted skill unable to switch across distinct behaviours. They pointed to hierarchical policy networks as the expected route toward combining separate skills, and argued the same simulator framework could handle richer environments once perception and task descriptions expanded beyond flat floors."
+     }
+    ]
+   },
+   {
+    "id": "evidence",
+    "title": "What the evidence shows",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Torque prediction accuracy carries the entire method. Against an ideal zero-delay actuator model, the learned network reduced prediction error by nearly fivefold on held-out sine sweeps and almost sixfold on real knee data collected from unseen locomotion policies. For scale, ANYmal's torque sensor resolution sits at 0.2 Nm, and peak joint torque reaches 40 Nm."
+     },
+     {
+      "t": "bars",
+      "title": "Actuator torque prediction error",
+      "unit": "Nm",
+      "note": "Average prediction error (reported as roughly 0.7 to 0.8 Nm RMS in the text) across validation sine sweeps (10% holdout) and knee-joint data recorded during unseen locomotion policy rollouts.",
+      "series": [
+       "Learned actuator net",
+       "Ideal actuator model"
+      ],
+      "rows": [
+       [
+        "Validation set (sine sweeps)",
+        0.74,
+        3.55
+       ],
+       [
+        "Test set (locomotion rollouts)",
+        0.966,
+        5.74
+       ]
+      ],
+      "credit": "Values from Hwangbo et al., Method: Modeling the actuation"
+     },
+     {
+      "t": "p",
+      "text": "Ablations confirmed the actuator net did the heavy lifting. Swapping in either the ideal actuator model or the authors' hand-tuned analytical model led to immediate failure on hardware: zero steps completed before falling, with violent limb shaking consistent with unmodelled delays."
+     },
+     {
+      "t": "p",
+      "text": "For random command tracking, ANYmal walked indoors for 30 s through 15 randomly sampled velocity targets, each held constant for 2 s."
+     },
+     {
+      "t": "p",
+      "text": "The learned policy averaged 0.143 m/s linear error and 0.174 rad/s yaw error. On the same profile, Bellicoso et al.'s flying-trot baseline recorded 0.231 m/s linear error and 0.278 rad/s yaw error."
+     },
+     {
+      "t": "p",
+      "text": "Effort fell alongside tracking error. Average joint torque dropped from 11.7 Nm to 8.23 Nm, and average mechanical power fell from 97.3 W to 78.1 W."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Check the headline percentages yourself",
+      "text": "The paper describes the baseline's 0.231 m/s linear error as \"about 95% higher\" than 0.143 m/s. Direct division gives 61.5% higher, whereas the yaw ratio matches the claimed 60% closely (59.8%). Either the text holds a typo or the authors aggregated per-step ratios differently. The same averages give 29.7% lower torque and 19.7% lower mechanical power.",
+      "calc": [
+       {
+        "expr": "100*(0.231/0.143-1)",
+        "value": 61.5
+       },
+       {
+        "expr": "100*(0.278/0.174-1)",
+        "value": 59.8
+       },
+       {
+        "expr": "100*(1-8.23/11.7)",
+        "value": 29.7
+       },
+       {
+        "expr": "100*(1-78.1/97.3)",
+        "value": 19.7
+       }
+      ]
+     },
+     {
+      "t": "p",
+      "text": "Across four steady forward speeds stepping from 0.25 m/s up to 1.0 m/s, the learned gait shifted on its own from walking trot to flying trot. Average velocity error stayed at 2.2% on hardware, just 1.1% higher than in simulation."
+     },
+     {
+      "t": "p",
+      "text": "It also cut torque magnitude by 23% to 36% relative to both prior gaits. Most of that saving came from walking with knees 10 to 15 degrees straighter, shortening the moment arm gravity acts across."
+     },
+     {
+      "t": "bars",
+      "title": "Top forward speed on ANYmal",
+      "unit": "m/s",
+      "note": "Measured speed averaged over at least three gait cycles during a 10 m sprint test commanded at 1.6 m/s.",
+      "series": [
+       "Forward velocity"
+      ],
+      "rows": [
+       [
+        "Prior record (Bellicoso et al.)",
+        1.2
+       ],
+       [
+        "Learned policy (real robot)",
+        1.5
+       ],
+       [
+        "Learned policy (simulation)",
+        1.58
+       ]
+      ],
+      "credit": "Values from Hwangbo et al., Results: High-speed locomotion"
+     },
+     {
+      "t": "p",
+      "text": "During the 10 m sprint, the policy saturated both 40 Nm peak torque and 12 rad/s joint velocity, lifting ANYmal's speed record by 25%. Optimisation discovered an asymmetric flying trot with unequal flight durations."
+     },
+     {
+      "t": "p",
+      "text": "For fall recovery, ANYmal flipped upright from all nine random poses, succeeding on the first hardware attempt and reaching 100% on day two after relaxing joint velocity penalties. Figure 4 captures one example recovery completing in under 3 s. All policies ran unchanged for over three months despite 2.0 kg of added hardware and a drive swapped for a spring three times stiffer."
+     },
+     {
+      "t": "video",
+      "id": "aTDkYFZFWug",
+      "title": "Learning Agile and Dynamic Motor Skills for Legged Robots",
+      "channel": "Robotic Systems Lab: Legged Robotics at ETH Zürich",
+      "why": "Watch the real quadruped robot trot, sprint, and recover dynamically using the learned actuator model and policy."
+     }
+    ]
+   },
+   {
+    "id": "breaks",
+    "title": "Where it breaks, and what 2019 hardware limited",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "The paper frames reinforcement learning as minimal craftsmanship, yet Supplementary Sections S3 and S4 reveal extensive hand engineering. Locomotion combines 8 separate cost terms and fall recovery uses 11, carrying roughly 20 hand-picked weights, target joint angles, and a roll threshold ($|\\phi_{\\mathrm{roll}}| < 0.25\\pi$). Tuning those scalar costs took two days for locomotion and a full week for recovery, mostly to keep swinging legs away from fragile parts."
+     },
+     {
+      "t": "p",
+      "text": "Data collection also depends on hardware privilege. ANYmal's series-elastic actuators carry dual encoders that directly read spring deflection and therefore joint output torque. Robots lacking output torque sensors cannot easily gather clean ground-truth labels for an equivalent actuator network. Learning joints independently likewise breaks down when actuators couple physically, such as hydraulic rams sharing one accumulator."
+     },
+     {
+      "t": "p",
+      "text": "Constraints of 2019 shaped the results too. ANYmal's drives traded peak power and cost for impact robustness, leaving top speed modest beside direct-drive research platforms. Single-PC training still needed 4 to 11 hours per skill, and every hardware test ran on flat indoor floors using only joint encoders and an IMU, whereas Bellicoso et al. had already walked outdoors on uneven terrain."
+     },
+     {
+      "t": "p",
+      "text": "Several benchmark comparisons favour the learned controller. In the random-command test, Bellicoso et al. stayed locked in its energy-hungry flying trot at every speed while the learned policy switched gaits freely. Trials were brief (30 s random walking, 4.5 s per steady speed, and a 10 m sprint). Neither Gehring et al. (the nearly 100-parameter analytical SEA model) nor Neunert et al. (smooth-contact trajectory optimisation) served as a working baseline, and motor heating, battery life, and fatigue went unmeasured."
+     },
+     {
+      "t": "p",
+      "text": "Three empirical puzzles remain unexplained. First, removing velocity inputs collapsed training completely, even though position history at $t$, $t - 0.01$ s, and $t - 0.02$ s mathematically encodes velocity via finite differences. Second, unmodified policies survived a drive fitted with a spring three times stiffer than the one trained against. Third, recovery was trained at 20 Hz yet ran identically at 100 Hz; authors blame low joint speeds below 6 rad/s without testing where dynamic locomotion loses rate invariance."
+     }
+    ]
+   },
+   {
+    "id": "conclusion",
+    "title": "What to keep",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Use analytical mechanics wherever geometry and conservation laws hold cleanly, and restrict black-box learning to the hidden actuator dynamics that defeat equations. Four minutes of swept-frequency hardware data replaced weeks of parameter fitting and cut torque prediction error sharply while keeping onboard inference down to 25 $\\mu$s. Judge results against fair baselines: a robot using fixed gaits indoors for 30 s leaves outdoor rough terrain, thermal limits, and battery endurance still to be proved."
+     }
+    ]
+   },
+   {
+    "id": "build",
+    "title": "What you could do with it",
+    "blocks": [
+     {
+      "t": "list",
+      "items": [
+       "**This week, with one bench actuator.** Clamp a hobby servo or geared BLDC motor to your desk and command swept-sine position targets across several frequencies while disturbing the horn by hand, logging angle, target, velocity, and current at a few hundred hertz. Train a three-layer, 32-unit softsign MLP in PyTorch using two past samples and compare validation error against an ideal zero-delay PD law. Warning: on a geared BLDC drive without a downstream spring or output torque sensor, motor current reflects pre-gearbox torque mixed with transmission friction and rotor inertia rather than true output torque.",
+       "**An open question worth checking against the literature.** Unmodified policies worked for three months after one drive received a spring three times stiffer than training. Check the literature to see whether actuator networks on elastic or geared drives mainly succeed by capturing control latency and damping rather than true spring stiffness, and how far compliance can drift before retraining becomes mandatory.",
+       "**An alternative design worth costing.** Compare a high-ratio SEA (dual encoders, compliant element, nested loops) against a low-ratio quasi-direct-drive BLDC actuator. Estimate bill of materials, impact tolerance, continuous torque, and thermal budget for each to decide when hardware transparency saves more engineering time than learning an actuator model."
+      ]
+     }
+    ]
+   }
+  ],
+  "recall": [
+   {
+    "q": "Why did training with an ideal actuator model fail instantly on hardware while the rigid-body solver stayed analytical?",
+    "a": "Machined links on bearings follow rigid-body equations and hard friction cones closely. Real actuators hide nested PD, torque PID, and FOC loops, gearbox friction, spring windup, and amplitude-dependent lags that cause violent shaking when omitted."
+   },
+   {
+    "q": "Why does the logistic kernel stop early training from collapsing compared with a raw Euclidean penalty?",
+    "a": "Multiplying the negative bounded kernel by negative task weights gives a positive reward that fades gently to zero for large errors. A negative Euclidean penalty piles up huge negative score for clumsy early steps, making early termination look cheaper than stumbling forward."
+   },
+   {
+    "q": "Why must data collection for an actuator network sweep across wide frequencies while disturbing the robot?",
+    "a": "A network trained on narrow, single-frequency motion fails to capture fast transients and delays, triggering unnatural oscillations when a reinforcement learning policy explores unfamiliar trajectories."
+   }
+  ],
+  "source": {
+   "title": "Learning agile and dynamic motor skills for legged robots",
+   "authors": [
+    "Jemin Hwangbo",
+    "Joonho Lee",
+    "Alexey Dosovitskiy",
+    "Dario Bellicoso",
+    "Vassilios Tsounis",
+    "Vladlen Koltun",
+    "Marco Hutter"
+   ],
+   "labs": [
+    "Robotic Systems Lab, ETH Zurich",
+    "Intelligent Systems Lab, Intel"
+   ],
+   "url": "https://arxiv.org/abs/1901.08652",
+   "kind": "Older work",
+   "published": "2019-01-24",
+   "older": true
+  }
+ },
+ "briefs": [
+  {
+   "title": "Offline command tuning for compliant robot arms",
+   "field": "control",
+   "body": "Researchers optimized integer joint position commands offline so a robot tracks timed paths accurately on its initial execution. Each actuator digital twin couples position, speed, and current servo loops to a strain-wave transmission with dual encoders. Virtual perturbations map how commands shift tool motion and drive demand, feeding a regularized inverse that checks current requests before saturation. At unchanged timing, optimizing commands reduced tool tracking error from 0.9740 to 0.0831 millimeters, beating rigid kinematics, though validation relied on modeled deflection and output encoders.",
+   "look": "Check how they identify transmission compliance and structural deflection parameters, and whether end-effector error was ever measured directly without relying on output encoders.",
+   "url": "https://arxiv.org/abs/2612.42644",
+   "from": "arXiv"
+  },
+  {
+   "title": "Robotic laser control for subsurface thermal dosing",
+   "field": "thermal",
+   "body": "A robotic laser platform delivers prescribed subsurface thermal doses while limiting heating in surrounding healthy tissue. Because heat spreads after actuation and sensors only observe the surface, a finite-element heat-diffusion model predicts temperatures while a steady-state Kalman filter corrects volumetric estimates from thermal images. Model predictive control computes actions every 131 milliseconds. On a tissue phantom, predicted penetration depth matched sectioned coagulation boundaries with an 84.6% Dice score, though ex vivo brain tests still exceeded temperature limits.",
+   "look": "Look at how the finite-element thermal parameters are calibrated for real tissue, and how large the region violating temperature limits was.",
+   "url": "https://arxiv.org/abs/2612.46046",
+   "from": "arXiv"
+  },
+  {
+   "title": "Reconfigurable robotic bench for optics assembly",
+   "field": "mechanisms",
+   "body": "A robotic optics laboratory autonomously assembles standard optical components into tabletop experiments, tunes them, and dismantles them for reuse. To build a working laser cavity and align multiple beams, the system adjusts mirror and lens angles and positions with micron-scale precision and stabilizes beams during operation. While it demonstrates automated assembly, fine tuning, and teardown of delicate hardware, the report omits quantitative alignment accuracy, setup times, and failure rates, leaving the actual mechanical repeatability unverified.",
+   "look": "Look for the gripper and stage kinematics behind that micron-scale tuning, plus measured alignment tolerances and assembly cycle times.",
+   "url": "https://robohub.org/robotic-lab-sets-up-and-runs-optics-experiments-on-demand/",
+   "from": "Robohub"
+  },
+  {
+   "title": "Omniwheel tree robot segments floors from depth",
+   "field": "perception",
+   "body": "A builder mounted a Christmas tree onto a servo-driven omniwheel base controlled by a Raspberry Pi 5 so it can spot a cat and drive away. A mid-tree camera limits sway and feeds visual recognition plus monocular depth estimation using camera intrinsics to build a three-dimensional point cloud. Random sample consensus then fits planes, using camera height and angle to identify the floor and flag protruding objects as obstacles. No latency, depth accuracy, or evasion test results are provided.",
+   "look": "Check the onboard frame rate of the depth and plane-fitting pipeline, and whether the full escape planner handles real-time cat movement.",
+   "url": "https://hackaday.com/2026/12/31/christmas-tree-evades-cat-uses-its-motors-to-travel-the-world/",
+   "from": "Hackaday"
+  }
+ ],
+ "essay": {
+  "title": "The seam in the year",
+  "deck": "How politics, stubborn habits and a mistaken goddess shaped January",
+  "paragraphs": [
+   "Inside a new temple in Rome, a statue of Janus held up its hands to count. The right hand signed 300. The left hand signed 65. Twelve altars stood around the figure, one for each month. Gaius Duilius, a consul of Rome, dedicated the place in 260 BC. Anyone walking inside saw a god holding up the exact days of a solar year on his fingers. There was no riddle about the sum, and no uncertainty in the posture. Everything in that room looked orderly and permanent.",
+   "Even the god's name suggests something quiet and domestic. The old word for a house door, *ianua*, grew out of Janus's name, rather than the other way round. Our word *janitor* still keeps that trace alive. Yet a separate shrine to Janus elsewhere in Rome tells a rougher story. Its double gates stood open during war and closed only during rare spells of peace. Poets and scholars argued over what shutting those doors actually achieved. Some claimed the gate trapped war inside. Others guessed it locked peace in, or welcomed soldiers back home. Nobody watching the ceremony seems to have possessed a settled answer. The custom came first, and the tidy theories trailed behind it, pulling in opposite directions.",
+   "Early Rome began its public rhythm the same way, with fighting in mind. Each March opened the military season. Armies were not allowed to launch a campaign until the leaping Salii priests completed a full month of rituals. Only after those rites ended did war become *fas*, permitted by the gods. Counting the sun's days was one task. Deciding when the civic year woke up was another, and in early Rome that awakening belonged to soldiers and priests.",
+   "Look at the dates, and Janus's calm place at the head of the year starts to slip. When Duilius dedicated his temple, Rome still did not open its year in January. During the republic, the new year shifted whenever newly elected consuls took office. That start probably fell in May at first, then moved to mid-March. It finally landed on the first of January in 153 BC. The sun had not changed its course. The date simply moved in step with the morning the republic's highest magistrates picked up their duties. What looks from a distance like an ancient decree turns out to be a brisk change of schedule.",
+   "Plutarch preserved a much grander account. He wrote that Numa Pompilius, an early king, moved the start of the year from March to January so civil order would outrank military affairs. In that telling, Janus received the opening month for lifting humans out of savagery. That explanation stands in sharp contrast with the drifting terms of the consuls. One account offers a moral choice about how people should live together. The other records when elected officials entered office. It is easy to see why Numa's version lingers in memory. A virtuous founder giving the months a conscience sounds far sturdier than an administrative adjustment.",
+   "Rome was hardly alone in letting politics pull at the start of the year. Centuries later, the same disagreement split one island across its own border. Scotland adopted the first of January in 1600. England clung to the twenty-fifth of March until 1752. Travellers crossing from one kingdom into the other early in the year left one calendar behind and stepped into a different year entirely.",
+   "That gap left a neat bruise in the paperwork of 1707. In that year, the Act of Union joined Scotland and England into one state. Records in England logged the very same act on the sixth of March, 1706. Both dates were accurate within their own rules. One state had just been born, and two calendars still split its birthday.",
+   "Watch those dates side by side, and the familiar picture of the calendar shifts. People often talk as though the year is a quiet mechanism built solely to track the sun. Duilius's statue proves how accurately Rome could count solar days. The trouble starts one step later, once someone has to draw a seam across a circle. The sun keeps turning without pointing to a start. That cut is always arbitrary, made to match an election or preserve an older habit. Later on, solemn stories help consecrate a choice that began in plain politics.",
+   "Even the god awarded the first month could not keep hold of his own name. On surviving farmers' almanacs from ancient Rome, the record slips one step aside. Right where Janus belonged, they mistakenly listed Juno, the goddess of June, as the guardian of January."
+  ],
+  "craft": {
+   "name": "Open on a thing",
+   "week": 1,
+   "note": "This essay is about how politics decides where a year begins, yet it withholds that subject for the whole opening paragraph. Starting on a statue signing numbers on its fingers gives the reader a concrete puzzle to hold while war gates, shifting consuls and border calendars arrive underneath it.",
+   "spots": [
+    {
+     "quote": "Inside a new temple in Rome, a statue of Janus held up its hands to count.",
+     "note": "It drops you directly in front of an odd physical act with no throat-clearing. A weaker opening would announce an argument about ancient calendars and spend all its curiosity before the first fact arrived."
+    },
+    {
+     "quote": "What looks from a distance like an ancient decree turns out to be a brisk change of schedule.",
+     "note": "This is where the withheld context turns the piece, swapping sacred myth for plain timing in one sharp line. Vague historical phrasing about institutional evolution would lose all the snap."
+    },
+    {
+     "quote": "Right where Janus belonged, they mistakenly listed Juno, the goddess of June, as the guardian of January.",
+     "note": "Ending on a second concrete object balances the opening statue and lets the mistake carry its own joke. Adding a moral sentence afterwards would flatten the landing."
+    }
+   ]
+  },
+  "words": [
+   {
+    "word": "brisk",
+    "sense": "quick, practical and free of fuss",
+    "line": "He gave the bloated meeting a brisk audit and cut the standing agenda in half."
+   },
+   {
+    "word": "arbitrary",
+    "sense": "chosen by convention or whim rather than dictated by nature or logic",
+    "line": "Nobody could explain why the office fridge was emptied on Thursdays, though everyone defended the arbitrary rule."
+   },
+   {
+    "word": "solemn",
+    "sense": "serious and ceremonial, often grander than the facts deserve",
+    "line": "They held a solemn ceremony to rename the car park after the same man who built it."
+   },
+   {
+    "word": "consecrate",
+    "sense": "to treat something as sacred or beyond ordinary questioning",
+    "line": "Nothing consecrates a clumsy workaround quite like putting it in bold on page one of the manual."
+   }
+  ],
+  "exercise": "Choose a component, gauge or drawing from your engineering work that hides a practical compromise. Write 140 words about it without naming the standard, rule or design problem behind it in the first two thirds of the piece. Open straight on the thing doing something physical: resting on a bench, bearing a load, showing a reading or failing a test. Describe what someone walking into the room with no manual would notice, and stay with that physical puzzle for your full first paragraph. Only in the final third should you bring in the scheduling constraint, rule or history that forced its shape. Close on one plain, concrete detail about how the thing gets used or misread, rather than a sentence summing up your lesson.",
+  "topic": "How January got its two-faced god, and why the year once began in March",
+  "stage": "Clarity",
+  "sources": [
+   {
+    "title": "Janus, Wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Janus"
+   },
+   {
+    "title": "New Year, Wikipedia",
+    "url": "https://en.wikipedia.org/wiki/New_Year"
+   }
+  ],
+  "figure": {
+   "src": "essay.webp",
+   "alt": "Double herm. Marble, Roman copy after a Greek original.",
+   "caption": "Janus.",
+   "credit": "Wikimedia Commons, CC BY 3.0",
+   "after": 2
+  }
+ },
+ "made_by": "gemini-3.6-flash, gemini-4-hydrogen, gemini-helium, gemini-3.8-flash, gemini-3.5-flash-lite"
+}
