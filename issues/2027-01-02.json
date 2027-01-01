@@ -1,0 +1,628 @@
+{
+ "date": "2027-01-02",
+ "field": "field",
+ "report": {
+  "title": "Keeping wrist turns out of the elbow on a seven-joint arm, and paying at the tip",
+  "deck": "Routing hand tilt straight to the last two motors stops wrist commands from swinging a big arm's elbow. Because the wrist sits well behind the gripper, you pay in uncompensated tip drift.",
+  "lead": {
+   "t": "figure",
+   "src": "f1.webp",
+   "alt": "An Omega.7 haptic handle beside a seven-joint KUKA LBR iiwa industrial arm with a long prototype gripper, annotated with Cartesian axes for Mode 1 and wrist joint axes J6 and J7 for Mode 2",
+   "caption": "The teleoperation rig and both frame choices. Mode 1 solves tilt about the task axes at the gripper tip. Mode 2 sends hand pitch and roll straight to the last two joints, J6 and J7.",
+   "credit": "Genoud et al., Fig. 1"
+  },
+  "sections": [
+   {
+    "id": "aim",
+    "title": "What they wanted to know",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Commercial surgical robots like the da Vinci and Symani give surgeons wristed tips, tremor filtering and motion scaling, yet they cost a fortune and stay closed to outside code. Industrial seven-joint arms already sit in dozens of university labs. Open microsurgery, such as stitching blood vessels together, has no fixed entry port in the skin, so a gripper must twist freely in open air."
+     },
+     {
+      "t": "p",
+      "text": "Giving a seven-joint arm a six-axis pose leaves one extra degree of freedom. A standard whole-arm solver spreads a wrist turn across shoulder, elbow and wrist together. Put two arms facing each other over one vessel and a wandering elbow becomes a collision hazard."
+     },
+     {
+      "t": "p",
+      "text": "These authors test a blunt workaround on a KUKA LBR iiwa 7 R800. Keep the solver that converts desired three-dimensional gripper motion into seven motor speeds, skip it for wrist tilt, and wire hand pitch and roll straight to joints J6 and J7. Their question is mechanical: how much elbow swing disappears during wrist turns, and how much tip error shows up in return?"
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Why a long wrist turns into a lever",
+      "text": "The iiwa puts its pitch joint J6 $154$ mm behind the mounting flange, and this prototype gripper adds another $280$ mm. That gives a lever arm of $434$ mm from pivot to jaws. Every degree of J6 tilt sweeps the tip along an arc of about $7.57$ mm. At the software pitch limit of $70^\\circ$, the chord formula predicts $497.9$ mm of shift, matching the authors' rounded $498$ mm figure.",
+      "calc": [
+       {
+        "expr": "154+280",
+        "value": 434
+       },
+       {
+        "expr": "434*pi/180",
+        "value": 7.57
+       },
+       {
+        "expr": "2*434*sin(radians(70/2))",
+        "value": 497.9
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "before",
+    "title": "What you need first",
+    "blocks": [
+     {
+      "t": "h",
+      "text": "Turning tip speed into joint speeds"
+     },
+     {
+      "t": "p",
+      "text": "Given seven joint speeds, multiplying by a matrix called the Jacobian yields the gripper's linear and angular velocity in Cartesian space. Teleoperation demands the reverse, called Cartesian inverse kinematics: you start with a desired hand velocity and solve for joint speeds. When the arm straightens out or two axes line up, the tip loses mobility in some direction and a raw inverse commands absurd motor speeds."
+     },
+     {
+      "t": "p",
+      "text": "You can track closeness to a dead zone with the Jacobian's **smallest singular value**, written $\\sigma_{\\min}$. It is the lowest ratio of task speed to joint speed along the hardest task direction, orthogonal to any spare null-space motions. As a task direction weakens near a singularity, $\\sigma_{\\min}$ approaches zero, so Mode 1 turns on extra damping whenever $\\sigma_{\\min}$ falls below $0.10$."
+     },
+     {
+      "t": "p",
+      "text": "Adding a penalty $\\lambda^2$ minimises $\\|\\mathbf{J}\\dot{\\mathbf{q}}-\\dot{\\mathbf{x}}\\|^2 + \\lambda^2\\|\\dot{\\mathbf{q}}\\|^2$. That replaces each raw singular-value inverse $1/\\sigma_i$ with $\\sigma_i/(\\sigma_i^2+\\lambda^2)$. Strong directions ($\\sigma_i \\gg \\lambda$) barely change, while near-singular directions ($\\sigma_i \\ll \\lambda$) smoothly shrink toward zero speed instead of blowing up. This smoothed inverse is the **damped pseudoinverse**."
+     },
+     {
+      "t": "eq",
+      "tex": "\\mathbf{J}_{x}^{\\#}=\\mathbf{J}_{x}^{T}\\left(\\mathbf{J}_{x}\\mathbf{J}_{x}^{T}+\\lambda^{2}\\mathbf{I}\\right)^{-1}",
+      "legend": [
+       [
+        "\\mathbf{J}_{x}",
+        "Jacobian linking joint speeds to task velocity"
+       ],
+       [
+        "\\mathbf{J}_{x}^{\\#}",
+        "damped pseudoinverse"
+       ],
+       [
+        "\\lambda",
+        "damping factor curbing runaway joint speeds"
+       ],
+       [
+        "\\mathbf{I}",
+        "identity matrix"
+       ]
+      ],
+      "say": "You invert the task matrix with a penalty term so near-singular directions slow smoothly toward zero instead of exploding."
+     },
+     {
+      "t": "model",
+      "id": "arm",
+      "ask": "Drag Shoulder and Elbow until the two links lie nearly straight. Watch the arm lose mobility along its own length as the smallest singular value shrinks, and notice how large the joint swing gets for a tiny inward pull along the line of the straightened links."
+     },
+     {
+      "t": "h",
+      "text": "Fitting tilt into spare joint motion"
+     },
+     {
+      "t": "p",
+      "text": "Three coordinates place a gripper tip in space. A seven-joint arm therefore owns four spare ways to reshape itself while keeping the jaws parked. Those internal motions form the translational **null space**. Its projector matrix $\\mathbf{N}_v$ removes the part of any joint-speed vector that would push the tip linearly."
+     },
+     {
+      "t": "p",
+      "text": "Mode 1 puts position first. It solves linear speed with the translational Jacobian $\\mathbf{J}_v$, subtracts the rotation that motion creates, and routes the remaining angular error through $\\mathbf{N}_v$. When damping on $\\mathbf{J}_v^{\\#}$ is active, $\\mathbf{J}_v\\mathbf{N}_v$ stops equalling zero, so wrist orientation commands leak into unwanted tip translation. Translation leaks into rotation only if damping or joint limits stop the angular solver from cancelling $-\\mathbf{J}_{\\omega}\\dot{\\mathbf{q}}_v$."
+     },
+     {
+      "t": "p",
+      "text": "**Cross-axis angular leakage** is a separate mechanism, where a pure pitch or roll command produces orthogonal twist. One proposed cause is conditioning of the projected angular matrix $\\mathbf{J}_{\\omega}\\mathbf{N}_v$: if its weakest singular axis sits tilted relative to the commanded roll axis, damping shrinks that component while leaving better-conditioned orthogonal components intact, rotating the output off axis. Finite-step posture drift and task feasibility can compound that tilt."
+     },
+     {
+      "t": "eq",
+      "tex": "\\dot{\\mathbf{q}}_{M1}=\\dot{\\mathbf{q}}_{v}+\\mathbf{N}_{v}\\left(\\mathbf{J}_{\\omega}\\mathbf{N}_{v}\\right)^{\\#}\\left(\\boldsymbol{\\omega}_{c}-\\mathbf{J}_{\\omega}\\dot{\\mathbf{q}}_{v}\\right)",
+      "legend": [
+       [
+        "\\dot{\\mathbf{q}}_{v}",
+        "joint speeds solving desired tip translation"
+       ],
+       [
+        "\\mathbf{N}_{v}",
+        "approximate translational null-space projector"
+       ],
+       [
+        "\\mathbf{J}_{\\omega}",
+        "angular part of the robot Jacobian"
+       ],
+       [
+        "\\boldsymbol{\\omega}_{c}",
+        "commanded Cartesian angular velocity"
+       ]
+      ],
+      "say": "The arm tracks hand position first, then squeezes whatever angular velocity is still missing into spare joint motions."
+     },
+     {
+      "t": "p",
+      "text": "Every joint in the chain can still help supply that tilt. Unless you add joint weights or explicit limits, nothing asks the elbow to stay calm while the wrist turns."
+     },
+     {
+      "t": "h",
+      "text": "A first-order wrist velocity loop"
+     },
+     {
+      "t": "p",
+      "text": "Skip the matrix solver for orientation and each wrist motor runs a kinematic proportional loop. Measure the gap between target angle $q_6^*$ and current angle $q_6$, multiply by $K_p$, and send a velocity command $\\dot{q}_{6,d} = K_p(q_6^* - q_6)$. Because the output is speed rather than torque, $K_p$ carries units of inverse seconds ($\\text{s}^{-1}$)."
+     },
+     {
+      "t": "p",
+      "text": "Fed into an inner velocity servo, that outer loop acts like a first-order filter with time constant $1/K_p$. Errors shrink smoothly when $1/K_p$ stays much slower than both the discrete update period and the inner velocity-loop bandwidth, though pushing $K_p$ near either limit risks oscillation."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Numbers behind the wrist servo loop",
+      "text": "At $K_p = 7.0$ $\\text{s}^{-1}$, the outer loop's time constant is $142.9$ ms, far slower than the $5$ ms cycle at $200$ Hz. The $4.0$ rad/s speed ceiling clips commands only when wrist error exceeds $32.7^\\circ$; smaller errors settle under that first-order time constant and the robot's inner velocity servo.",
+      "calc": [
+       {
+        "expr": "1000/7.0",
+        "value": 142.9
+       },
+       {
+        "expr": "1000/200",
+        "value": 5.0
+       },
+       {
+        "expr": "degrees(4.0/7.0)",
+        "value": 32.7
+       }
+      ]
+     },
+     {
+      "t": "h",
+      "text": "Tip drift from a wrist offset"
+     },
+     {
+      "t": "p",
+      "text": "Hold a pencil near the eraser and tilt your wrist. The nib traces a circular arc sideways even though your forearm stays put. Whenever a robot wrist axis lies a distance $r_6$ behind the jaws and swings by angle $\\theta$ without shoulder compensation, straight-line chord drift equals $d = 2r_6\\sin(|\\theta|/2)$."
+     },
+     {
+      "t": "video",
+      "id": "69HeL2XvL9Y",
+      "title": "Modern Robotics, Chapter 5.1.2:  Body Jacobian",
+      "channel": "Northwestern Robotics",
+      "why": "Watch for the explanation of Jacobians and velocity kinematics which underpin differential inverse kinematics."
+     }
+    ]
+   },
+   {
+    "id": "attempt",
+    "title": "Try it before you read on",
+    "blocks": [
+     {
+      "t": "attempt",
+      "prompt": "You keep Cartesian inverse kinematics running for tip position, drop the null-space orientation solver, and drive J6 and J7 straight from the operator's pitch and roll handles. Predict two concrete faults that appear the moment you twist the handle: one affecting where the gripper tip lands, and one affecting which directions you can still command.",
+      "hint": "Count the wrist axes left on the iiwa flange, then check what moves when J6 rotates with a long gripper bolted to it."
+     }
+    ]
+   },
+   {
+    "id": "method",
+    "title": "How they did it",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Operators held a Force Dimension Omega.7 desktop handle offering six pose axes plus a gripper trigger, inside a workspace $160$ mm wide and $110$ mm deep. Neither test rendered force feedback, so operators judged motion strictly by eye. Both controllers updated at $200$ Hz on the KUKA iiwa, sharing an identical clutch so users could release, recentre and grab again."
+     },
+     {
+      "t": "p",
+      "text": "In the hierarchical mode, the Jacobian sat at the midpoint between the prototype jaws. Adaptive damping engaged whenever $\\sigma_{\\min}$ dropped below $0.10$, ramping up to $\\lambda_{\\max} = 0.05$. Commanded Cartesian angular speed stayed capped at $1.20$ rad/s."
+     },
+     {
+      "t": "p",
+      "text": "The hybrid mode retained the same translational IK vector $\\dot{\\mathbf{q}}_v$, evaluated at its own current posture, so the position solver still commanded all seven joints. In parallel, clutch-relative handle pitch and roll fed proportional velocity loops on the last two joints with unit mapping gains and $K_p = 7.0$ $\\text{s}^{-1}$."
+     },
+     {
+      "t": "p",
+      "text": "Adding those direct speeds onto $\\dot{\\mathbf{q}}_v$ creates an internal tug-of-war at the wrist. Whenever translational IK tries to nudge J6 away from its target $q_6^*$, the resulting angle error drives the wrist command $K_p(q_6^* - q_6)$ straight back the other way. The joint settles near $q_6^*$ with a small lag equal to $\\dot{q}_{v,6}/K_p$, depriving the tip of the linear speed the position solver expected from J6."
+     },
+     {
+      "t": "p",
+      "text": "Relative target displacements were clamped at $\\pm 70^\\circ$ for pitch and $\\pm 120^\\circ$ for roll. If any motor command exceeded $4.0$ rad/s, a single run-time factor $\\beta$ scaled the whole velocity vector down uniformly to preserve direction."
+     },
+     {
+      "t": "eq",
+      "tex": "\\dot{\\mathbf{q}}_{M2}=\\beta\\left(\\dot{\\mathbf{q}}_{v}+\\dot{q}_{6,d}\\mathbf{e}_{6}+\\dot{q}_{7,d}\\mathbf{e}_{7}\\right)",
+      "legend": [
+       [
+        "\\dot{\\mathbf{q}}_{v}",
+        "seven-joint speed vector from translational IK"
+       ],
+       [
+        "\\dot{q}_{6,d},\\,\\dot{q}_{7,d}",
+        "direct proportional wrist speeds for J6 and J7"
+       ],
+       [
+        "\\mathbf{e}_{6},\\,\\mathbf{e}_{7}",
+        "unit selector vectors routing speeds to joints 6 and 7"
+       ],
+       [
+        "\\beta\\le 1",
+        "uniform scaling factor enforcing the speed ceiling"
+       ]
+      ],
+      "say": "Mode 2 sums the seven-joint translational IK speeds with the J6 and J7 wrist-servo speeds, then scales the whole arm down if any motor hits its limit."
+     },
+     {
+      "t": "flow",
+      "title": "Signal path inside Mode 2",
+      "nodes": [
+       [
+        "hand",
+        "Omega.7 handle",
+        "captures pose and clutch"
+       ],
+       [
+        "ik",
+        "Translational IK",
+        "commands all seven joints (J1 to J7)"
+       ],
+       [
+        "wrist",
+        "Wrist servos",
+        "push J6 and J7 toward handle tilt"
+       ],
+       [
+        "sum",
+        "Velocity sum",
+        "adds both on J6 and J7; scales with beta"
+       ],
+       [
+        "arm",
+        "KUKA iiwa",
+        "J6 sweeps tip; wrist fights IK"
+       ]
+      ],
+      "caption": "Translational IK and the direct wrist servos overlap on J6 and J7, with no active pivot compensation subtracting J6's lever-arm velocity from the translational command."
+     },
+     {
+      "t": "p",
+      "text": "To remove human inconsistency, raw handle poses and clutch states were recorded upstream of both modes and replayed identically from one fixed starting posture, where the elbow sat at $-80^\\circ$ and wrist pitch sat straight at $0^\\circ$. Translation was switched off during the isolated pitch and roll replays to expose rotational coupling cleanly. A final replay combined translation, pitch and roll together."
+     }
+    ]
+   },
+   {
+    "id": "new",
+    "title": "What is actually new",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Neither control block is fresh theory. Damped least-squares priority solvers have been standard in manipulator control for decades, and first-order proportional joint loops belong in introductory control notes. The authors assemble textbook tools cleanly and measure them head to head."
+     },
+     {
+      "t": "p",
+      "text": "Earlier open-source surgical work on KUKA arms targeted laparoscopic surgery, where a trocar port locks the tool shaft at the abdominal wall, or used redundancy for obstacle avoidance. Open microsurgery removes that pivot entirely. Replaying identical handle streams into both strategies puts hard numbers on the trade between predictable wrist allocation and tip drift on an off-the-shelf industrial arm."
+     }
+    ]
+   },
+   {
+    "id": "evidence",
+    "title": "What the evidence shows",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "In the isolated tilt trials, hybrid mapping followed the handle's direction changes within its configured limits. Leakage divides peak unwanted off-axis rotation by peak achieved rotation along the commanded axis. The hierarchical solver leaked $56.1\\%$ during pitch and $160.9\\%$ during roll, while direct mapping leaked $0.505\\%$ and $0.557\\%$."
+     },
+     {
+      "t": "p",
+      "text": "That roll percentage means unwanted twist exceeded the achieved roll along the intended axis. Read the denominator closely, though: dividing by achieved rotation rather than commanded rotation inflates the ratio whenever damping cuts the primary turn short. Neither controller is reported with a primary-axis orientation tracking error."
+     },
+     {
+      "t": "p",
+      "text": "Joint plots show why the leakage differed. The hierarchical solver recruited shoulder and elbow joints during pure rotations, moving elbow joint J4 by a mean of $31^\\circ$ in pitch and $11^\\circ$ in roll. Direct wrist mapping kept J4 stationary and confined isolated turns to the last two joints."
+     },
+     {
+      "t": "figure",
+      "src": "f3.webp",
+      "alt": "Plots of joint angle displacement relative to initial posture q0 across all seven joints during isolated pitch and roll commands for Mode 1 and Mode 2.",
+      "caption": "Joint-by-joint displacement from q0. Notice how Mode 2 leaves joints J1 through J5 essentially flat during isolated tilts, whereas Mode 1 moves nearly the whole chain.",
+      "credit": "Genoud et al., Fig. 3"
+     },
+     {
+      "t": "p",
+      "text": "Tip position follows the lever-arm geometry closely. At the $70^\\circ$ pitch limit, the chord equation predicts $498$ mm of displacement and forward kinematics measured $496$ mm. Because the roll axis runs almost along the gripper shaft, rolling shifted the jaws by only $5.05$ mm."
+     },
+     {
+      "t": "bars",
+      "title": "Translational tracking error (coupled sequence)",
+      "unit": "mm",
+      "note": "Lower is better. Measured across one replayed recording combining translation, pitch and roll from q0.",
+      "series": [
+       "Mode 1 (Cartesian IK)",
+       "Mode 2 (Hybrid Direct)"
+      ],
+      "rows": [
+       [
+        "Translation RMSE",
+        43.0,
+        57.3
+       ],
+       [
+        "Peak translation error",
+        163.2,
+        254.6
+       ]
+      ],
+      "credit": "Values from Table I"
+     },
+     {
+      "t": "bars",
+      "title": "Elbow joint J4 excursion (coupled sequence)",
+      "unit": "deg",
+      "note": "Lower means less proximal arm swing. Absolute change measured from the starting J4 angle of -80 deg.",
+      "series": [
+       "Mode 1 (Cartesian IK)",
+       "Mode 2 (Hybrid Direct)"
+      ],
+      "rows": [
+       [
+        "Mean |Δq4|",
+        76.3,
+        4.84
+       ],
+       [
+        "Peak |Δq4|",
+        164.8,
+        16.0
+       ]
+      ],
+      "credit": "Values from Table I"
+     },
+     {
+      "t": "p",
+      "text": "When translation and rotation ran together, velocity scaling never triggered ($\\beta_{\\min} = 1.00$), so motor speed limits cannot explain the gap in tip tracking. Direct mapping cut mean J4 swing from $76.3^\\circ$ to $4.84^\\circ$, while the hierarchical solver held the tip closer."
+     },
+     {
+      "t": "p",
+      "text": "During that coupled replay, direct mapping drove the pitch joint to a peak of $48.0^\\circ$ and the roll joint to $10.3^\\circ$. One co-author microsurgeon familiar with the Symani system reported smoother tool motion and larger range in informal testing. Because that impression comes from a single unblinded co-author rather than a structured trial, it frames a hypothesis rather than evidence of usability."
+     },
+     {
+      "t": "video",
+      "id": "XwiX2vv14Qs",
+      "title": "Impedance Control Demo with a 7-DOF Robot Arm",
+      "channel": "RPTU LRS",
+      "why": "Watch for the demonstration of a 7-DOF robot arm showing coordinated joint motion and redundant control."
+     }
+    ]
+   },
+   {
+    "id": "breaks",
+    "title": "Where it breaks",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "The authors acknowledge several limits for future work. Because the iiwa flange carries only two wrist axes, hybrid mapping gives up independent yaw control and automatic redistribution near joint limits. Force feedback is absent. Every result comes from one starting posture and one replay per condition, with no repeated runs or spread, and small J4 motion is only a proxy rather than a check of clearance between two arms."
+     },
+     {
+      "t": "p",
+      "text": "Two setup asymmetries make the head-to-head less than fair. The hierarchical solver caps Cartesian angular speed at $1.20$ rad/s, whereas the hybrid mode imposes no Cartesian angular cap and can spin the wrist joints up to the $4.0$ rad/s motor ceiling. The paper also withholds the linear scaling between the Omega.7 workspace and the robot, as well as whether the translational command $\\mathbf{v}_c$ contains closed-loop position feedback."
+     },
+     {
+      "t": "p",
+      "text": "Three further omissions deserve notice. Whole-arm IK can weight joints to restrain the elbow, yet Mode 1 leaves every joint equally free, stacking the test against it. Primary-axis orientation tracking error is never reported. Finally, hybrid tip drift mixes two causes at once: uncompensated lever-arm swing and the wrist loops opposing translational IK on the last two joints."
+     },
+     {
+      "t": "p",
+      "text": "Microsurgery calls for sub-millimetre steadiness, yet on the coupled replay the hierarchical solver logs $43.0$ mm RMSE and hybrid mapping reaches $57.3$ mm. Because those figures reflect a full-size industrial arm carrying a long gripper, the authors move planned task trials onto an enlarged phantom with restricted angles. No phantom data appear here, so clinical-scale feasibility remains untested."
+     },
+     {
+      "t": "note",
+      "own": true,
+      "title": "Checking the coupled trade-off and hidden numbers",
+      "text": "Switching to hybrid mapping raises translation RMSE by $33.3\\%$ and peak error by $56.0\\%$, while cutting mean J4 excursion by $93.7\\%$. Plugging its coupled peak J6 tilt of $48.0^\\circ$ into the chord formula predicts $353.0$ mm of raw swing, larger than the measured $254.6$ mm peak error; simultaneous translational commands may have partly opposed the J6 sweep, or those two peaks may have happened at different instants. Elsewhere, the $0.557\\%$ roll leakage implies J7 sat within about $0.32^\\circ$ of the roll axis at start-up, and the $4.0$ rad/s joint cap allows wrist speeds $3.33$ times Mode 1's Cartesian cap.",
+      "calc": [
+       {
+        "expr": "100*(57.3-43.0)/43.0",
+        "value": 33.3
+       },
+       {
+        "expr": "100*(254.6-163.2)/163.2",
+        "value": 56.0
+       },
+       {
+        "expr": "100*(76.3-4.84)/76.3",
+        "value": 93.7
+       },
+       {
+        "expr": "2*434*sin(radians(48.0/2))",
+        "value": 353.0
+       },
+       {
+        "expr": "degrees(atan(0.00557))",
+        "value": 0.32
+       },
+       {
+        "expr": "4.0/1.20",
+        "value": 3.33
+       }
+      ]
+     },
+     {
+      "t": "p",
+      "text": "Two puzzles arise straight from the starting posture. Setting wrist pitch straight at $0^\\circ$ aligns the forearm roll axis with the flange roll axis, placing the iiwa right on a wrist singularity that likely activates adaptive damping from the start. Hybrid mapping's tiny roll leakage also shows that the final joint was already closely aligned with the roll axis. Why the hierarchical solver failed to simply turn that joint, instead moving the elbow by $11^\\circ$, remains unexplained."
+     },
+     {
+      "t": "p",
+      "text": "A third puzzle sits inside the translational tracking numbers. Section V restricts its conditioning and damping caveats to orientation leakage and joint excursions. It offers no reason why a translation-priority solver logged $43.0$ mm RMSE and $163.2$ mm peak error while velocity scaling stayed inactive at $1.00$. Prime suspects are adaptive damping on $\\mathbf{J}_v$ near awkward postures and a missing outer position-error feedback loop inside $\\mathbf{v}_c$. Anyone reproducing this rig should plot $\\sigma_{\\min}$ of $\\mathbf{J}_v$ over time first."
+     }
+    ]
+   },
+   {
+    "id": "conclusion",
+    "title": "What to keep",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Routing pitch and roll straight to distal wrist joints stops wrist turns from recruiting the elbow and cuts mean elbow excursion sharply during coupled motion, though the elbow still stays active for translation. On a full-size arm carrying a long gripper, you pay with uncompensated chord drift, competing IK commands at J6 and J7, and lost yaw control. Before borrowing this shortcut, measure how far your pitch axis sits behind the tool tip, and benchmark a joint-weighted Cartesian solver first."
+     }
+    ]
+   },
+   {
+    "id": "build",
+    "title": "What you could do with it",
+    "blocks": [
+     {
+      "t": "list",
+      "items": [
+       "**This week, on a bench rig.** Bolt a rigid wooden dowel of known length $r_6$ onto a hobby servo horn over graph paper and sweep from $10^\\circ$ up to $70^\\circ$. Measure both the sideways offset $r_6\\sin\\theta$ and axial offset $r_6(1-\\cos\\theta)$, then check that the straight-line chord matches $2r_6\\sin(|\\theta|/2)$. Notice that parking the tip stationary requires a two-axis XY stage cancelling both components at once.",
+       "**An open question worth checking.** Zeroing out J6 and J7 inside $\\mathbf{J}_v$ while subtracting J6's induced linear velocity from $\\mathbf{v}_c$ gives active pivot compensation without the wrist tug-of-war. Whether that decoupled hybrid beats a properly joint-weighted hierarchical IK solver across many starting postures and two-arm workspaces needs checking against the literature before claiming novelty.",
+       "**An alternative design worth costing.** Mounting a compact three-axis wrist (pitch, roll and local yaw) right behind the jaws shrinks $r_6$ sharply and restores independent yaw control. Compare the motor mass, tendon routing complexity and bill of materials of a custom distal micro-wrist against writing software pivot compensation on an existing two-axis industrial flange."
+      ]
+     }
+    ]
+   }
+  ],
+  "recall": [
+   {
+    "q": "Why does tilting J6 in Mode 2 sweep the gripper tip sideways, whereas rolling J7 barely disturbs the tip?",
+    "a": "J6 sits hundreds of millimetres behind the jaws and bends perpendicular to the tool axis, turning the gripper into a lever arm. J7 runs roughly collinear with the gripper axis, so rolling spins the jaws in place."
+   },
+   {
+    "q": "How could Mode 1 leak 160.9% off-axis twist during isolated roll even with translation disabled?",
+    "a": "The paper leaves the exact cause unverified, proposing conditioning, damping and task feasibility. If the weakest singular axis of the projected angular Jacobian sits tilted relative to the commanded roll axis, damping shrinks that component while leaving better-conditioned orthogonal components intact, rotating the output away from pure roll."
+   },
+   {
+    "q": "What makes the paper's head-to-head comparison between Mode 1 and Mode 2 less than fully fair?",
+    "a": "Mode 1 leaves the elbow unweighted, caps Cartesian angular speed at 1.20 rad/s against Mode 2's 4.0 rad/s joint cap, and omits both primary-axis orientation error and the linear scaling law. Meanwhile Mode 2 lets its direct wrist servos fight translational IK on J6 and J7 with no active pivot compensation."
+   }
+  ],
+  "source": {
+   "title": "Toward Accessible Surgical Robotics Research: Wrist-Mapped Teleoperation of a 7-DoF Industrial Manipulator",
+   "authors": [
+    "Lou Genoud",
+    "Richard Clough",
+    "Etienne Burdet",
+    "Joshua Brown"
+   ],
+   "labs": [
+    "Department of Surgery & Cancer, and",
+    "Royal Marsden Hospital, London UK."
+   ],
+   "url": "https://arxiv.org/abs/2612.24847",
+   "kind": "Preprint, not yet peer reviewed",
+   "published": "2026-12-15",
+   "license": "CC BY 4.0",
+   "license_url": "https://creativecommons.org/licenses/by/4.0/"
+  }
+ },
+ "briefs": [
+  {
+   "title": "Dual mini-arms on a shared gantry for dense crop canopies",
+   "field": "mechanisms",
+   "body": "To work inside dense crop canopies without duplicating bulky structures, researchers mounted compact mini-arms onto a shared Cartesian gantry. Each mini-arm pairs rotary joints with a telescoping linear stage so neighboring targets at different depths can be reached from a common gantry stop. Stereo cameras feed a target detector and planner using analytical inverse kinematics. In separate laboratory tests, mean tip positioning error was 8.49 millimeters, and dual-arm operation cut completion time by 39.8% over sequential single-arm runs.",
+   "look": "Look at how the telescopic stage stiffness limits tip error under payload, and whether paired targets fail tolerance more often than individual reaches.",
+   "url": "https://arxiv.org/abs/2612.36126",
+   "from": "arXiv"
+  },
+  {
+   "title": "Shape feedback and tip control for a surgical cannula",
+   "field": "control",
+   "body": "For minimally invasive brain surgery, engineers built a slender hybrid cannula combining a pre-curved tube for path-following insertion with a cable-driven notched tip for distal steering. Contact-aided notches and cable routing prevent overstrain and backward bending. An embedded fiber-grating sensor estimates local curvature via an extended Kalman filter, driving a shape controller during insertion and a tip controller using Gaussian process regression compensation. Compensation cut maximum tip-tracking error by 63% in free space, dropping to 32% inside a brain phantom.",
+   "look": "Look at the notch geometry and cable routing angle that stop overstrain, and why tissue interaction sharply reduces the tip-compensation gain inside the phantom.",
+   "url": "https://arxiv.org/abs/2612.18126",
+   "from": "arXiv"
+  },
+  {
+   "title": "Sonar and visual tags anchor underwater dam inspection",
+   "field": "field",
+   "body": "Near-wall underwater dam inspection suffers from accumulating inertial and Doppler velocity drift. Engineers fused those dead-reckoning sensors with depth measurements, forward-looking ranging sonar, and AprilTag visual markers inside an error-state Kalman filter. Sonar beam geometry continuously constrains drift perpendicular to the dam face, while sparse visual markers reset position and heading errors using the known camera-to-inertial offset. In simulation, the sonar constraint cut root-mean-square error perpendicular to the wall from 1.2006 meters to 0.0152 meters, alongside a field demonstration at a hydropower station.",
+   "look": "Look at how the field test measures filter jumps at the markers rather than true underwater error, and how the planar wall assumption behaves on curved dam sections.",
+   "url": "https://europepmc.org/article/PMC/PMC13862154",
+   "from": "Sensors (Basel, Switzerland)"
+  },
+  {
+   "title": "Audit finds weak measurement tracing in surgical robotics",
+   "field": "foundations",
+   "body": "Researchers audited surgical robotics publications across specialties to separate stated machine capabilities from observed results, measurement provenance, and data access. They classified whether outcomes came from physical measurements, clinical records, or qualitative event absence, and checked how device metrics were captured. Among 71 eligible studies evaluating physical surgical robots, only 9.9% identified an acquisition route for physical quantities or device-displayed metrics, while others had unclear provenance or relied on clinical observations.",
+   "look": "Look at how separating device-displayed values from verified sensor acquisition routes reveals how rarely surgical robot papers publish reproducible hardware benchmarks.",
+   "url": "https://europepmc.org/article/PMC/PMC13785149",
+   "from": "Journal of robotic surgery"
+  }
+ ],
+ "essay": {
+  "title": "The bribe closed the deal",
+  "deck": "How a forged letter and a fake payoff sold the Eiffel Tower",
+  "paragraphs": [
+   "Heavy sheets of stationery, printed with the heading of the Ministry of Posts and Telegraphs, were laid out in an expensive Paris hotel suite as scrap dealers arrived for a confidential meeting. Their host introduced himself as the ministry's deputy director-general. He had called them together to invite bids on a state demolition contract for a large public structure, soon to be taken down and sold off.",
+   "The paper had come from a forger, the host was a con man named Lustig, and the structure on offer was the Eiffel Tower. Heard today, the pitch sounds like a joke. In 1925 it read like a private follow-up to the morning papers. Lustig had got the idea from a real Paris newspaper article about the monument's disrepair, rising upkeep costs and growing public calls to tear it down. He took a public complaint and wrapped it in official paper.",
+   "Paris had never promised the landmark a permanent home. Put up as a temporary centrepiece for the 1889 World's Fair, it was scheduled to be dismantled in 1909, and it escaped only because it proved useful for radio telegraphy. By 1925, its future still looked provisional. That same year, giant illuminated signs for Citroën went up across three sides, making it the tallest billboard in the world until 1934. A city happy to wrap a landmark in car adverts hardly treated it as sacred. When a supposed ministry official invited dealers to price its removal, showing up made plain sense.",
+   "Lustig singled out André Poisson, an insecure dealer desperate to climb into Paris's elite business circles. At a private meeting, Lustig shed the stiff manner of an honest civil servant. He posed instead as a corrupt official who needed a bribe to fund his lifestyle. Up to that point, Poisson was staring at an unlikely government sale. A request for money made the whole affair look much more believable.",
+   "Try it from his side. A fastidious bureaucrat makes a buyer cautious, the sort who checks every line of paperwork. A venal official changes the footing of the meeting. By hinting that a state contract was for sale, Lustig offered Poisson a reassuring story about how Paris worked: power could be bought, and an outsider who paid up could slip past the usual doors. A payoff also turns the buyer into an accomplice, which suits a swindler nicely. A dealer hoping to rig a bid keeps the arrangement away from colleagues and advisers. Poisson's hunger to climb kept him from stepping back to inspect what was actually on offer.",
+   "Lustig fled to Austria with around 70,000 francs from the bribe and the bogus sale, then watched the newspapers. He had bet that Poisson would be too humiliated to report the crime to the police, and the papers stayed silent on the whole affair. Later in 1925 Lustig tried again in Paris with a fresh group of dealers. Stories often claim he sold the tower twice, though the second attempt ended mid-scam. Someone alerted the police, and he escaped to the United States. Still, he had already found another willing buyer in that new room. Poisson's readiness to pay was hardly a fluke.",
+   "A list of advice attributed to Lustig, the Ten Commandments for Con Men, reflects the same cool patience. Nobody can prove he wrote every line or followed it in Paris, yet the temper of the rules fits the hotel suite he staged. They warn against fast-talking charisma. In its place they recommend quiet grooming and sobriety, agreeing with a mark's politics and religion, and listening closely. Listening keeps the pressure low enough for a buyer to supply his own motives. Maybe the lesson goes past simple gullibility. A fraud like Lustig's asks a buyer to believe something dark before it asks him to believe something wild. If a person already suspects that power is corrupt and everything carries a price, a patient swindler finds the hardest part of his work already done.",
+   "Even the metal itself was beside the point once the talk turned to status and favours. Standing 330 metres over Paris, the Eiffel Tower looks colossal, yet it is remarkably spare as scrap. Melt down all 7,300 tonnes of its wrought iron, and the metal would cover its own 125-metre square base to a depth of just 6.25 centimetres."
+  ],
+  "craft": {
+   "name": "Open on a thing",
+   "week": 1,
+   "note": "The essay starts on the physical stationery sitting in the hotel suite, holding back both the forger and the Eiffel Tower until paragraph two. Meeting the paper as the dealers saw it lets the setup feel sober and ordinary before the reveal snaps it into place.",
+   "spots": [
+    {
+     "quote": "Heavy sheets of stationery, printed with the heading of the Ministry of Posts and Telegraphs, were laid out in an expensive Paris hotel suite as scrap dealers arrived for a confidential meeting.",
+     "note": "The paper takes centre stage and sets the tone before anyone speaks. Opening with \"In 1925 a con man named Lustig tricked scrap dealers\" would spend the surprise in the first ten words."
+    },
+    {
+     "quote": "The paper had come from a forger, the host was a con man named Lustig, and the structure on offer was the Eiffel Tower.",
+     "note": "Three plain clauses overturn paragraph one in sequence, holding the famous landmark for the final stress. Putting the tower first would dull the drop."
+    },
+    {
+     "quote": "Melt down all 7,300 tonnes of its wrought iron, and the metal would cover its own 125-metre square base to a depth of just 6.25 centimetres.",
+     "note": "Ending on a concrete physical calculation leaves the reader with a striking picture to retell at dinner. A closing summary of the scam's moral would drain that tension."
+    }
+   ]
+  },
+  "words": [
+   {
+    "word": "provisional",
+    "sense": "put in place for the time being, still open to being removed or reversed",
+    "line": "Our office seating chart stayed provisional for four years, outlasting two restructures and a carpet replacement."
+   },
+   {
+    "word": "fastidious",
+    "sense": "careful to the point of fussiness about rules, order and small details",
+    "line": "He was so fastidious about lab notebooks that even his coffee stains looked numbered."
+   },
+   {
+    "word": "venal",
+    "sense": "ready to sell official power or judgement for money",
+    "line": "The town clerk was so openly venal that builders budgeted a brown envelope beside the cement."
+   },
+   {
+    "word": "bogus",
+    "sense": "fake, made to pass for the genuine article",
+    "line": "He flashed a bogus parking permit laminated at home and sailed past the security gate."
+   },
+   {
+    "word": "spare",
+    "sense": "lean and thin, carrying less bulk or material than appearances suggest",
+    "line": "After a brisk winter edit, the forty-page specification became a spare six-page guide engineers actually read."
+   }
+  ],
+  "exercise": "Think of a meeting, lab review or dinner conversation where the real issue sat on the table before anyone named it. Write 140 words about it without naming the project, the mistake or the person responsible in your first paragraph. Open on a single physical object in the room: a printout with a circled figure, a cracked bracket, a cold mug beside a laptop, or a receipt folded twice. Put that object in the first sentence as the thing people notice or handle. Keep the true stakes for paragraph two. Watch what changes when the object leads: you dodge stale abstractions like situation or miscommunication, and your reader gets a room to step into. Read the draft aloud afterwards and trim any word that tells the reader how to feel.",
+  "topic": "The man who sold the same tower twice for scrap",
+  "stage": "Clarity",
+  "sources": [
+   {
+    "title": "Victor Lustig, Wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Victor_Lustig"
+   },
+   {
+    "title": "Eiffel Tower, Wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Eiffel_Tower"
+   }
+  ],
+  "figure": {
+   "src": "essay.webp",
+   "alt": "Eiffel Tower, Paris France",
+   "caption": "Eiffel Tower.",
+   "credit": "Benh LIEU SONG, Public domain",
+   "after": 2
+  }
+ },
+ "made_by": "gemini-3.5-flash-lite, gemini-4-hydrogen, gemini-helium"
+}
